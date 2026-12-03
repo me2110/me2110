@@ -1,0 +1,545 @@
+{
+  "format": "me2110-state-builder",
+  "version": 1,
+  "saved": "2026-12-03T16:48:12.989Z",
+  "project": {
+    "v": 1,
+    "name": "State Builder hardware test",
+    "desc": "Instructor test diagram. SEQUENCE steps through every kind of action and condition, one operator action per step. BLINK and COUNTER run beside it. See the test protocol for the steps.",
+    "settings": {
+      "compMode": true,
+      "debounce": 10,
+      "printStates": true,
+      "debounceOn": true
+    },
+    "vars": [
+      {
+        "id": "v100",
+        "name": "presses",
+        "type": "int",
+        "init": 0
+      },
+      {
+        "id": "v101",
+        "name": "encTarget",
+        "type": "int",
+        "init": 0
+      },
+      {
+        "id": "v102",
+        "name": "armed",
+        "type": "bool",
+        "init": 0
+      }
+    ],
+    "machines": [
+      {
+        "id": "m113",
+        "name": "SEQUENCE",
+        "states": [
+          {
+            "id": "s103",
+            "name": "IDLE",
+            "x": 40,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "set",
+                "v": "v100",
+                "from": "num",
+                "val": 0
+              },
+              {
+                "k": "set",
+                "v": "v102",
+                "val": 0
+              }
+            ]
+          },
+          {
+            "id": "s104",
+            "name": "MOTOR_FWD",
+            "x": 280,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "motor",
+                "o": "M1",
+                "dir": "fwd",
+                "spd": 150
+              }
+            ]
+          },
+          {
+            "id": "s105",
+            "name": "POT_SPEED",
+            "x": 520,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "motor",
+                "o": "M1",
+                "dir": "fwd",
+                "spdFrom": "pot"
+              },
+              {
+                "k": "dout",
+                "o": "D1"
+              }
+            ]
+          },
+          {
+            "id": "s106",
+            "name": "MOTOR_REV",
+            "x": 760,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "motor",
+                "o": "M1",
+                "dir": "rev",
+                "spd": 150
+              }
+            ]
+          },
+          {
+            "id": "s107",
+            "name": "ULTRASONIC",
+            "x": 760,
+            "y": 240,
+            "note": "",
+            "actions": [
+              {
+                "k": "motor",
+                "o": "M2",
+                "dir": "fwd",
+                "spd": 120
+              }
+            ]
+          },
+          {
+            "id": "s108",
+            "name": "LIDAR",
+            "x": 520,
+            "y": 240,
+            "note": "",
+            "actions": [
+              {
+                "k": "dout",
+                "o": "D2"
+              }
+            ]
+          },
+          {
+            "id": "s109",
+            "name": "ENCODER",
+            "x": 280,
+            "y": 240,
+            "note": "",
+            "actions": [
+              {
+                "k": "set",
+                "v": "v101",
+                "from": "enc",
+                "op": "+",
+                "from2": "num",
+                "val2": 50
+              },
+              {
+                "k": "set",
+                "v": "v102",
+                "val": 1
+              },
+              {
+                "k": "motor",
+                "o": "M1",
+                "dir": "fwd",
+                "spd": 120
+              }
+            ]
+          },
+          {
+            "id": "s110",
+            "name": "COUNT",
+            "x": 280,
+            "y": 440,
+            "note": "",
+            "actions": []
+          },
+          {
+            "id": "s111",
+            "name": "DONE",
+            "x": 520,
+            "y": 440,
+            "note": "",
+            "actions": [
+              {
+                "k": "dout",
+                "o": "D4"
+              },
+              {
+                "k": "print",
+                "text": "Test complete. presses:",
+                "val": "v100"
+              }
+            ]
+          },
+          {
+            "id": "s112",
+            "name": "FAULT",
+            "x": 40,
+            "y": 440,
+            "note": "",
+            "actions": [
+              {
+                "k": "print",
+                "text": "FAULT: encoder did not reach its target in 10 s"
+              }
+            ]
+          }
+        ],
+        "trans": [
+          {
+            "id": "t123",
+            "from": "*",
+            "to": "s103",
+            "join": "and",
+            "conds": [
+              {
+                "k": "track",
+                "is": "open",
+                "ms": 1000
+              }
+            ]
+          },
+          {
+            "id": "t114",
+            "from": "s103",
+            "to": "s104",
+            "join": "and",
+            "conds": [
+              {
+                "k": "track",
+                "is": "closed",
+                "ms": 100
+              }
+            ]
+          },
+          {
+            "id": "t115",
+            "from": "s104",
+            "to": "s105",
+            "join": "and",
+            "conds": [
+              {
+                "k": "time",
+                "sec": 3
+              }
+            ]
+          },
+          {
+            "id": "t116",
+            "from": "s105",
+            "to": "s106",
+            "join": "and",
+            "conds": [
+              {
+                "k": "button",
+                "n": 4,
+                "is": "closed",
+                "ms": 50
+              }
+            ]
+          },
+          {
+            "id": "t117",
+            "from": "s106",
+            "to": "s107",
+            "join": "and",
+            "conds": [
+              {
+                "k": "button",
+                "n": 4,
+                "is": "open"
+              },
+              {
+                "k": "time",
+                "sec": 2
+              }
+            ]
+          },
+          {
+            "id": "t118",
+            "from": "s107",
+            "to": "s108",
+            "join": "and",
+            "conds": [
+              {
+                "k": "sensor",
+                "s": "us",
+                "op": "<",
+                "val": 15
+              }
+            ]
+          },
+          {
+            "id": "t119",
+            "from": "s108",
+            "to": "s109",
+            "join": "and",
+            "conds": [
+              {
+                "k": "sensor",
+                "s": "lidar",
+                "op": "<",
+                "val": 100
+              }
+            ]
+          },
+          {
+            "id": "t120",
+            "from": "s109",
+            "to": "s110",
+            "join": "and",
+            "conds": [
+              {
+                "k": "sensor",
+                "s": "enc",
+                "op": ">=",
+                "vv": "v101"
+              }
+            ]
+          },
+          {
+            "id": "t121",
+            "from": "s109",
+            "to": "s112",
+            "join": "and",
+            "conds": [
+              {
+                "k": "time",
+                "sec": 10
+              }
+            ]
+          },
+          {
+            "id": "t122",
+            "from": "s110",
+            "to": "s111",
+            "join": "and",
+            "conds": [
+              {
+                "k": "var",
+                "v": "v100",
+                "op": ">=",
+                "val": 3
+              }
+            ]
+          }
+        ],
+        "init": "s103",
+        "any": {
+          "id": "*",
+          "name": "ANY_STATE",
+          "x": 40,
+          "y": 240,
+          "actions": []
+        }
+      },
+      {
+        "id": "m126",
+        "name": "BLINK",
+        "states": [
+          {
+            "id": "s124",
+            "name": "OFF",
+            "x": 40,
+            "y": 40,
+            "note": "",
+            "actions": []
+          },
+          {
+            "id": "s125",
+            "name": "ON",
+            "x": 280,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "dout",
+                "o": "D3"
+              }
+            ]
+          }
+        ],
+        "trans": [
+          {
+            "id": "t127",
+            "from": "s124",
+            "to": "s125",
+            "join": "and",
+            "conds": [
+              {
+                "k": "machine",
+                "m": "m113",
+                "is": "in",
+                "st": "s105"
+              },
+              {
+                "k": "time",
+                "sec": 0.25
+              }
+            ]
+          },
+          {
+            "id": "t128",
+            "from": "s125",
+            "to": "s124",
+            "join": "and",
+            "conds": [
+              {
+                "k": "time",
+                "sec": 0.25
+              }
+            ]
+          }
+        ],
+        "init": "s124"
+      },
+      {
+        "id": "m131",
+        "name": "COUNTER",
+        "states": [
+          {
+            "id": "s129",
+            "name": "WAIT_PRESS",
+            "x": 40,
+            "y": 40,
+            "note": "",
+            "actions": []
+          },
+          {
+            "id": "s130",
+            "name": "PRESSED",
+            "x": 280,
+            "y": 40,
+            "note": "",
+            "actions": [
+              {
+                "k": "change",
+                "v": "v100",
+                "val": 1
+              },
+              {
+                "k": "print",
+                "text": "presses:",
+                "val": "v100"
+              }
+            ]
+          }
+        ],
+        "trans": [
+          {
+            "id": "t132",
+            "from": "s129",
+            "to": "s130",
+            "join": "and",
+            "conds": [
+              {
+                "k": "button",
+                "n": 6,
+                "is": "closed"
+              },
+              {
+                "k": "var",
+                "v": "v102",
+                "val": 1
+              }
+            ]
+          },
+          {
+            "id": "t133",
+            "from": "s130",
+            "to": "s129",
+            "join": "and",
+            "conds": [
+              {
+                "k": "button",
+                "n": 6,
+                "is": "open"
+              }
+            ]
+          }
+        ],
+        "init": "s129"
+      }
+    ],
+    "script": [
+      {
+        "ref": "match",
+        "t": 5,
+        "input": "B4",
+        "action": "pulse",
+        "dur": 300
+      },
+      {
+        "ref": "match",
+        "t": 8,
+        "input": "US",
+        "action": "ramp",
+        "value": 10,
+        "dur": 1000
+      },
+      {
+        "ref": "match",
+        "t": 10,
+        "input": "LIDAR",
+        "action": "set",
+        "value": 80
+      },
+      {
+        "ref": "match",
+        "t": 10.5,
+        "input": "ENC",
+        "action": "set",
+        "value": 25
+      },
+      {
+        "ref": "match",
+        "t": 14,
+        "input": "ENC",
+        "action": "set",
+        "value": 0
+      },
+      {
+        "ref": "match",
+        "t": 15,
+        "input": "B6",
+        "action": "pulse",
+        "dur": 200
+      },
+      {
+        "ref": "match",
+        "t": 15.6,
+        "input": "B6",
+        "action": "pulse",
+        "dur": 200
+      },
+      {
+        "ref": "match",
+        "t": 16.2,
+        "input": "B6",
+        "action": "pulse",
+        "dur": 200
+      }
+    ],
+    "smooth": {
+      "us": 5
+    }
+  },
+  "code": "// State Builder hardware test\n// Made with the ME2110 Logic Sandbox State Builder.\n// 3 state machines run side by side. Every pass through loop() reads\n// the inputs once, then each machine checks the arrows out of its current state.\n#include <me2110.h>\n\nme2110 robot;\n\n// ---------- States: one list per machine ----------\n// Declared above every function so the Arduino IDE can compile the functions that take a state.\nenum SequenceState { SEQUENCE_IDLE, SEQUENCE_MOTOR_FWD, SEQUENCE_POT_SPEED, SEQUENCE_MOTOR_REV, SEQUENCE_ULTRASONIC, SEQUENCE_LIDAR, SEQUENCE_ENCODER, SEQUENCE_COUNT, SEQUENCE_DONE, SEQUENCE_FAULT };\nSequenceState sequenceState = SEQUENCE_IDLE;  // SEQUENCE: current state\nunsigned long sequenceSince = 0;  // SEQUENCE: millis() when that state began\n\nenum BlinkState { BLINK_OFF, BLINK_ON };\nBlinkState blinkState = BLINK_OFF;  // BLINK: current state\nunsigned long blinkSince = 0;     // BLINK: millis() when that state began\n\nenum CounterState { COUNTER_WAIT_PRESS, COUNTER_PRESSED };\nCounterState counterState = COUNTER_WAIT_PRESS;  // COUNTER: current state\nunsigned long counterSince = 0;   // COUNTER: millis() when that state began\n\n// ---------- Inputs: read once at the top of every loop() ----------\nint track = 0;                        // track circuit: 1 = closed, 0 = open\nunsigned long trackChanged = 0;       // millis() when track circuit last opened or closed\nint button4 = 0;                      // switch 4: 1 = closed, 0 = open\nunsigned long button4Changed = 0;     // millis() when switch 4 last opened or closed\nint button6 = 0;                      // switch 6: 1 = closed, 0 = open\nint pot = 0;                          // potentiometer: 0 to 1023\nint ultrasonic = 0;                   // ultrasonic distance in cm (-1 means no echo), averaged over 5 readings\nint lidar = 0;                        // LIDAR distance in mm (-1 means a failed read)\nint encoder = 0;                      // encoder count since power on\n\n// ---------- Smoothing: moving average of the last 5 ultrasonic readings ----------\nconst int ULTRASONIC_AVG_N = 5;       // how many readings to average\nint ultrasonicBuf[ULTRASONIC_AVG_N];  // the most recent readings\nint ultrasonicCount = 0;              // readings stored so far, up to ULTRASONIC_AVG_N\nint ultrasonicNext = 0;               // slot for the next reading\nint ultrasonicFails = 0;              // failed reads in a row\n\n// Store a new reading and return the average. Failed reads (-1) are skipped,\n// and 5 failures in a row clear the average and return -1.\nint smoothUltrasonic(int raw) {\n  if (raw < 0) {\n    ultrasonicFails = ultrasonicFails + 1;\n    if (ultrasonicFails >= ULTRASONIC_AVG_N) ultrasonicCount = 0;\n  } else {\n    ultrasonicFails = 0;\n    ultrasonicBuf[ultrasonicNext] = raw;\n    ultrasonicNext = (ultrasonicNext + 1) % ULTRASONIC_AVG_N;\n    if (ultrasonicCount < ULTRASONIC_AVG_N) ultrasonicCount = ultrasonicCount + 1;\n  }\n  if (ultrasonicCount == 0) return -1;\n  long sum = 0;\n  for (int i = 0; i < ultrasonicCount; i++) sum = sum + ultrasonicBuf[i];\n  return sum / ultrasonicCount;\n}\n\n// ---------- Variables ----------\nint presses = 0;\nint encTarget = 0;\nbool armed = false;\n\n// Encoder: the library counts pulses from pins D2 and D3.\nvoid encHandler() {\n  robot.doEncoder();\n}\n\n// ========== Machine: SEQUENCE ==========\n// Switch to a new state: restart its timer and run its one-time actions.\nvoid enterSequence(SequenceState next) {\n  sequenceState = next;\n  sequenceSince = millis();\n  switch (next) {\n    case SEQUENCE_IDLE:\n      Serial.println(\"SEQUENCE -> IDLE\");\n      presses = 0;\n      armed = false;\n      break;\n    case SEQUENCE_MOTOR_FWD:\n      Serial.println(\"SEQUENCE -> MOTOR_FWD\");\n      break;\n    case SEQUENCE_POT_SPEED:\n      Serial.println(\"SEQUENCE -> POT_SPEED\");\n      break;\n    case SEQUENCE_MOTOR_REV:\n      Serial.println(\"SEQUENCE -> MOTOR_REV\");\n      break;\n    case SEQUENCE_ULTRASONIC:\n      Serial.println(\"SEQUENCE -> ULTRASONIC\");\n      break;\n    case SEQUENCE_LIDAR:\n      Serial.println(\"SEQUENCE -> LIDAR\");\n      break;\n    case SEQUENCE_ENCODER:\n      Serial.println(\"SEQUENCE -> ENCODER\");\n      encTarget = encoder + 50;\n      armed = true;\n      break;\n    case SEQUENCE_COUNT:\n      Serial.println(\"SEQUENCE -> COUNT\");\n      break;\n    case SEQUENCE_DONE:\n      Serial.println(\"SEQUENCE -> DONE\");\n      Serial.print(\"Test complete. presses: \");\n      Serial.println(presses);\n      break;\n    case SEQUENCE_FAULT:\n      Serial.println(\"SEQUENCE -> FAULT\");\n      Serial.println(\"FAULT: encoder did not reach its target in 10 s\");\n      break;\n  }\n}\n\n// Set this machine's outputs for the current state. Runs on every loop(),\n// so competition mode can stop them the moment the track opens.\nvoid outputsSequence() {\n  switch (sequenceState) {\n    case SEQUENCE_IDLE:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_MOTOR_FWD:\n      robot.moveMotor(1, 1, 150); // Motor 1 forward, speed 150\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_POT_SPEED:\n      robot.moveMotor(1, 1, constrain(pot / 4, 0, 255));  // Motor 1 forward, speed pot / 4\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 1);        // DO1 on\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_MOTOR_REV:\n      robot.moveMotor(1, 2, 150); // Motor 1 reverse, speed 150\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_ULTRASONIC:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 120); // Motor 2 forward, speed 120\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_LIDAR:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 1);        // DO2 on\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_ENCODER:\n      robot.moveMotor(1, 1, 120); // Motor 1 forward, speed 120\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_COUNT:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n    case SEQUENCE_DONE:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 1);        // DO4 on\n      break;\n    case SEQUENCE_FAULT:\n      robot.moveMotor(1, 1, 0);   // Motor 1 stopped\n      robot.moveMotor(2, 1, 0);   // Motor 2 stopped\n      robot.digital(1, 0);        // DO1 off\n      robot.digital(2, 0);        // DO2 off\n      robot.digital(4, 0);        // DO4 off\n      break;\n  }\n}\n\n// Check the arrows out of the current state. Runs on every loop().\nvoid runSequence() {\n  unsigned long timeInState = millis() - sequenceSince;  // ms in the current state\n  // Arrows from ANY_STATE: checked first, on every loop(), whatever the current state\n  // ANY_STATE -> IDLE: track open for 1000 ms\n  if (track == 0 && millis() - trackChanged >= 1000 && sequenceState != SEQUENCE_IDLE) {\n    enterSequence(SEQUENCE_IDLE);\n    return;\n  }\n  switch (sequenceState) {\n    case SEQUENCE_IDLE:\n      // IDLE -> MOTOR_FWD: track closed for 100 ms\n      if (track == 1 && millis() - trackChanged >= 100) {\n        enterSequence(SEQUENCE_MOTOR_FWD);\n      }\n      break;\n    case SEQUENCE_MOTOR_FWD:\n      // MOTOR_FWD -> POT_SPEED: after 3 s\n      if (timeInState >= 3000) {\n        enterSequence(SEQUENCE_POT_SPEED);\n      }\n      break;\n    case SEQUENCE_POT_SPEED:\n      // POT_SPEED -> MOTOR_REV: switch 4 closed for 50 ms\n      if (button4 == 1 && millis() - button4Changed >= 50) {\n        enterSequence(SEQUENCE_MOTOR_REV);\n      }\n      break;\n    case SEQUENCE_MOTOR_REV:\n      // MOTOR_REV -> ULTRASONIC: switch 4 open and after 2 s\n      if (button4 == 0 && timeInState >= 2000) {\n        enterSequence(SEQUENCE_ULTRASONIC);\n      }\n      break;\n    case SEQUENCE_ULTRASONIC:\n      // ULTRASONIC -> LIDAR: ultrasonic < 15 cm\n      if (ultrasonic >= 0 && ultrasonic < 15) {\n        enterSequence(SEQUENCE_LIDAR);\n      }\n      break;\n    case SEQUENCE_LIDAR:\n      // LIDAR -> ENCODER: lidar < 100 mm\n      if (lidar >= 0 && lidar < 100) {\n        enterSequence(SEQUENCE_ENCODER);\n      }\n      break;\n    case SEQUENCE_ENCODER:\n      // ENCODER -> COUNT: encoder >= encTarget\n      if (encoder >= encTarget) {\n        enterSequence(SEQUENCE_COUNT);\n      }\n      // ENCODER -> FAULT: after 10 s\n      else if (timeInState >= 10000) {\n        enterSequence(SEQUENCE_FAULT);\n      }\n      break;\n    case SEQUENCE_COUNT:\n      // COUNT -> DONE: presses >= 3\n      if (presses >= 3) {\n        enterSequence(SEQUENCE_DONE);\n      }\n      break;\n    case SEQUENCE_DONE:\n      // no arrows out: the machine stays here\n      break;\n    case SEQUENCE_FAULT:\n      // no arrows out: the machine stays here\n      break;\n  }\n}\n\n// ========== Machine: BLINK ==========\n// Switch to a new state: restart its timer and run its one-time actions.\nvoid enterBlink(BlinkState next) {\n  blinkState = next;\n  blinkSince = millis();\n  switch (next) {\n    case BLINK_OFF:\n      Serial.println(\"BLINK -> OFF\");\n      break;\n    case BLINK_ON:\n      Serial.println(\"BLINK -> ON\");\n      break;\n  }\n}\n\n// Set this machine's outputs for the current state. Runs on every loop(),\n// so competition mode can stop them the moment the track opens.\nvoid outputsBlink() {\n  switch (blinkState) {\n    case BLINK_OFF:\n      robot.digital(3, 0);        // DO3 off\n      break;\n    case BLINK_ON:\n      robot.digital(3, 1);        // DO3 on\n      break;\n  }\n}\n\n// Check the arrows out of the current state. Runs on every loop().\nvoid runBlink() {\n  unsigned long timeInState = millis() - blinkSince;  // ms in the current state\n  switch (blinkState) {\n    case BLINK_OFF:\n      // OFF -> ON: SEQUENCE is in POT_SPEED and after 0.25 s\n      if (sequenceState == SEQUENCE_POT_SPEED && timeInState >= 250) {\n        enterBlink(BLINK_ON);\n      }\n      break;\n    case BLINK_ON:\n      // ON -> OFF: after 0.25 s\n      if (timeInState >= 250) {\n        enterBlink(BLINK_OFF);\n      }\n      break;\n  }\n}\n\n// ========== Machine: COUNTER ==========\n// Switch to a new state: restart its timer and run its one-time actions.\nvoid enterCounter(CounterState next) {\n  counterState = next;\n  counterSince = millis();\n  switch (next) {\n    case COUNTER_WAIT_PRESS:\n      Serial.println(\"COUNTER -> WAIT_PRESS\");\n      break;\n    case COUNTER_PRESSED:\n      Serial.println(\"COUNTER -> PRESSED\");\n      presses = presses + 1;\n      Serial.print(\"presses: \");\n      Serial.println(presses);\n      break;\n  }\n}\n\n// Check the arrows out of the current state. Runs on every loop().\nvoid runCounter() {\n  switch (counterState) {\n    case COUNTER_WAIT_PRESS:\n      // WAIT_PRESS -> PRESSED: switch 6 closed and armed is true\n      if (button6 == 1 && armed == true) {\n        enterCounter(COUNTER_PRESSED);\n      }\n      break;\n    case COUNTER_PRESSED:\n      // PRESSED -> WAIT_PRESS: switch 6 open\n      if (button6 == 0) {\n        enterCounter(COUNTER_WAIT_PRESS);\n      }\n      break;\n  }\n}\n\nvoid setup() {\n  Serial.begin(9600);\n  attachInterrupt(digitalPinToInterrupt(2), encHandler, CHANGE);  // encoder channel A\n  attachInterrupt(digitalPinToInterrupt(3), encHandler, CHANGE);  // encoder channel B\n  robot.debounceInputs(10);           // a switch must hold steady 10 ms to count\n  robot.competitionMode(true);        // outputs run only while the track is closed\n  enterSequence(SEQUENCE_IDLE);       // SEQUENCE starts in IDLE\n  enterBlink(BLINK_OFF);              // BLINK starts in OFF\n  enterCounter(COUNTER_WAIT_PRESS);   // COUNTER starts in WAIT_PRESS\n}\n\nvoid loop() {\n  // 1. Read every input once\n  int newTrack = robot.trackCircuit();\n  if (newTrack != track) trackChanged = millis();\n  track = newTrack;\n  int newButton4 = robot.readButton(4);\n  if (newButton4 != button4) button4Changed = millis();\n  button4 = newButton4;\n  button6 = robot.readButton(6);\n  pot = robot.readPOT();\n  ultrasonic = smoothUltrasonic(robot.readUltrasonic());\n  lidar = robot.readLIDAR();\n  encoder = robot.encoderCount();\n\n  // 2. Each machine checks its arrows\n  runSequence();\n  runBlink();\n  runCounter();\n\n  // 3. Set the outputs for each machine's current state\n  outputsSequence();\n  outputsBlink();\n}\n"
+}

@@ -1,0 +1,70 @@
+# me2110
+
+Arduino library for the ME2110 Teensy 4.1 driver board at Georgia Tech. One object, `me2110 robot;`, drives both motors and all four MOSFET outputs and reads every sensor and switch on the board.
+
+Current version: **1.1.0**. See [CHANGELOG.md](CHANGELOG.md).
+
+## Install
+
+1. Install the Arduino IDE and the Teensy boards package (Teensyduino).
+2. Install the Pololu **VL53L0X** library: Tools > Manage Libraries, search "VL53L0X".
+3. Download this repository: green **Code** button > **Download ZIP**.
+4. In the Arduino IDE: Sketch > Include Library > Add .ZIP Library, then choose the downloaded zip.
+5. Select Tools > Board > Teensy > **Teensy 4.1**.
+
+To update, delete the old `me2110` folder from `Documents/Arduino/libraries` and repeat steps 3 and 4.
+
+## Quick start
+
+```cpp
+#include <me2110.h>
+
+me2110 robot;
+
+void setup() {
+  robot.competitionMode(true);   // outputs run only while the track circuit is closed
+  robot.debounceInputs(10);      // a switch must hold steady 10 ms to count
+}
+
+void loop() {
+  if (robot.readButton(4) == 1) robot.moveMotor(1, 1, 200);   // Motor 1 forward
+  else robot.moveMotor(1, 1, 0);                               // Motor 1 stopped
+}
+```
+
+## Functions
+
+| Function | Returns | Purpose |
+|---|---|---|
+| `moveMotor(mot, dir, spd)` | | Motor 1 or 2, direction 1 forward or 2 reverse, speed 0 to 255 |
+| `digital(pin, io)` | | MOSFET output 1 to 4, on (1) or off (0) |
+| `readButton(pin)` | 0 or 1 | Switch input 1 to 9. Input 1 is the track circuit |
+| `trackCircuit()` | 0 or 1 | Same as `readButton(1)` |
+| `debounceInputs(ms)` | | Debounce window for `readButton()`. 0 turns it off |
+| `competitionMode(on)` | | Safety gate: outputs run only while the track is closed |
+| `readPOT()` | 0 to 1023 | Potentiometer |
+| `readUltrasonic()` | cm, or -1 | Ultrasonic distance. -1 means no echo |
+| `readLIDAR()` | mm, or -1 | VL53L0X distance. -1 means no reading |
+| `doEncoder()` | | Call from the D2 and D3 interrupt handler |
+| `encoderCount()`, `encoderDir()` | | Encoder position and last direction |
+
+The comments in [src/me2110.h](src/me2110.h) give the pin map and the full behavior of every function.
+
+## Examples
+
+File > Examples > me2110 in the Arduino IDE:
+
+- **ME2110_Actuator_and_Inputs**, **ME2110_Encoder_Test**, **ME2110_LIDAR_Test**, **ME2110_Potentiometer_Test**, **ME2110_Ultrasonic_Test**: kit checks, one per part of the board
+- **me2110_BenchTest**: every library function, run one at a time from the Serial Monitor
+
+## Testing the library
+
+[extras/test-protocol](extras/test-protocol) holds the bench procedure that proves out a release on real hardware, together with the State Builder diagram and generated sketch it uses.
+
+## Logic Sandbox
+
+[me2110-logic-sandbox](https://github.com/jacobsoninstruments-sketch/me2110-logic-sandbox) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
