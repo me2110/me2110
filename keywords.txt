@@ -1,0 +1,13 @@
+me2110	KEYWORD1
+moveMotor	KEYWORD2
+digital	KEYWORD2
+readButton	KEYWORD2
+trackCircuit	KEYWORD2
+debounceInputs	KEYWORD2
+competitionMode	KEYWORD2
+readPOT	KEYWORD2
+readUltrasonic	KEYWORD2
+readLIDAR	KEYWORD2
+doEncoder	KEYWORD2
+encoderCount	KEYWORD2
+encoderDir	KEYWORD2

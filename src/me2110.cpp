@@ -58,6 +58,21 @@ static constexpr int PIN_POT = A2;          // A2
 // Reverse-blink rate for motor activity LEDs (~5 Hz blink = 10 Hz toggle)
 static constexpr unsigned long REV_BLINK_PERIOD_MS = 100;
 
+// Competition-mode gate: track must hold a new state this long before the
+// gate changes, and the track pin is polled at this period.
+static constexpr unsigned long GATE_FILTER_MS   = 20;
+static constexpr unsigned long GATE_POLL_US     = 1000;
+
+// Gate timer and the instance it services. The library supports a single
+// me2110 object per sketch, which is how every ME2110 sketch is written.
+static IntervalTimer _gateTimer;
+static me2110 *_gateInstance = nullptr;
+
+void me2110_gateISR()
+{
+    if (_gateInstance) _gateInstance->updateGate();
+}
+
 // ----------------------------------------------------------------------------
 // Constructor
 // ----------------------------------------------------------------------------
@@ -93,8 +108,16 @@ me2110::me2110(int /*unused*/)
     _m1BlinkOn = false; _m2BlinkOn = false;
     _m1BlinkLastMs = 0; _m2BlinkLastMs = 0;
 
-    // Competition mode off by default
+    // Competition mode off by default: gate open, outputs pass through.
     _compMode = false;
+    _gateOpen = true;
+    _gateCandidate = false;
+    _gateCandidateSince = 0;
+    _gateTimerRunning = false;
+
+    // Nothing commanded yet: all outputs off.
+    for (int i = 0; i < 5; i++) _reqDigi[i] = 0;
+    for (int i = 0; i < 3; i++) { _reqMotDir[i] = 1; _reqMotSpd[i] = 0; }
 
     // Input debounce off by default: readButton() returns raw reads.
     _debounceMs = 0;
@@ -102,6 +125,8 @@ me2110::me2110(int /*unused*/)
         _btnStableState[i] = 0;
         _btnLastReading[i] = 0;
         _btnLastChange[i]  = 0;
+        _btnLastCall[i]    = 0;
+        _btnEverRead[i]    = false;
     }
 
     // LIDAR not initialized yet; init() runs lazily on first readLIDAR() call.
@@ -188,12 +213,26 @@ int me2110::readButton(int pin)
     // No window set: return the raw reading with no debounce filtering.
     if (_debounceMs == 0) return reading;
 
+    unsigned long now = millis();
+
+    // Resync: if this input was never read, or has not been read for longer
+    // than the debounce window, its stored state is stale (it may be from an
+    // earlier state of the sketch or an earlier match). Accept the current
+    // raw reading instead of returning the old value.
+    if (!_btnEverRead[pin] || (now - _btnLastCall[pin]) > _debounceMs) {
+        _btnStableState[pin] = reading;
+        _btnLastReading[pin] = reading;
+        _btnLastChange[pin]  = now;
+        _btnEverRead[pin]    = true;
+    }
+    _btnLastCall[pin] = now;
+
     // Debounce: accept a new state only after it holds steady for the window.
     if (reading != _btnLastReading[pin]) {
-        _btnLastChange[pin]  = millis();
+        _btnLastChange[pin]  = now;
         _btnLastReading[pin] = reading;
     }
-    if ((millis() - _btnLastChange[pin]) > _debounceMs) {
+    if ((now - _btnLastChange[pin]) > _debounceMs) {
         _btnStableState[pin] = reading;
     }
     return _btnStableState[pin];
@@ -204,62 +243,153 @@ void me2110::debounceInputs(unsigned long ms)
     _debounceMs = ms;
 }
 
-int me2110::trackCircuit() { return readButton(1); }
+int me2110::trackCircuit()
+{
+    // Fallback gate service if no IntervalTimer was available.
+    if (_compMode && !_gateTimerRunning) {
+        noInterrupts(); updateGate(); interrupts();
+    }
+    return readButton(1);
+}
 
 // ----------------------------------------------------------------------------
 // COMPETITION MODE
 // ----------------------------------------------------------------------------
 void me2110::competitionMode(bool enabled)
 {
-    _compMode = enabled;
-    // If switching modes leaves outputs in a state that shouldn't be driven,
-    // slam them off immediately so we never leave the bench in an unsafe state.
-    if (_compMode && !outputsAllowed()) {
-        forceAllOutputsOff();
+    if (enabled) {
+        noInterrupts();
+        _compMode = true;
+        // Start blocked. The gate opens once the track has read active for
+        // the full filter window, so outputs never twitch at power-up.
+        _gateOpen = false;
+        _gateCandidate = false;
+        _gateCandidateSince = millis();
+        applyAllOutputs();
+        interrupts();
+
+        if (!_gateTimerRunning) {
+            _gateInstance = this;
+            _gateTimerRunning = _gateTimer.begin(me2110_gateISR, GATE_POLL_US);
+            // If all four IntervalTimers are taken, the gate is serviced
+            // from moveMotor(), digital() and trackCircuit() instead.
+        }
+    } else {
+        if (_gateTimerRunning) {
+            _gateTimer.end();
+            _gateTimerRunning = false;
+        }
+        noInterrupts();
+        _compMode = false;
+        _gateOpen = true;
+        applyAllOutputs();   // restore whatever the sketch has commanded
+        interrupts();
     }
 }
 
 bool me2110::competitionMode() { return _compMode; }
 
-bool me2110::outputsAllowed()
+// ----------------------------------------------------------------------------
+// COMPETITION-MODE GATE
+// Runs at 1 kHz from the IntervalTimer ISR. Reads the track pin directly
+// (independent of debounceInputs) and changes the gate only after the new
+// state has held for GATE_FILTER_MS. On a change, every output is re-driven
+// from its commanded state, so outputs restore after a dropout.
+// Callers outside the ISR must hold noInterrupts().
+// ----------------------------------------------------------------------------
+void me2110::updateGate()
 {
-    // Outputs are always allowed unless comp mode is on AND track is inactive.
-    if (!_compMode) return true;
-    return readButton(1) == 1;
+    if (!_compMode) return;
+
+    bool active = (digitalRead(_trackIn) == LOW);   // shorted = active
+    unsigned long now = millis();
+
+    if (active != _gateCandidate) {
+        _gateCandidate = active;
+        _gateCandidateSince = now;
+    }
+    if (_gateCandidate != _gateOpen &&
+        (now - _gateCandidateSince) >= GATE_FILTER_MS) {
+        _gateOpen = _gateCandidate;
+        applyAllOutputs();
+    }
 }
 
-void me2110::forceAllOutputsOff()
+void me2110::applyDigital(int pin)
 {
-    // Motors: coast (both INs LOW, EN PWM 0) and clear LED/blink state.
-    digitalWrite(_m1IN1, LOW); digitalWrite(_m1IN2, LOW); analogWrite(_m1EN, 0);
-    digitalWrite(_m2IN3, LOW); digitalWrite(_m2IN4, LOW); analogWrite(_m2EN, 0);
-    digitalWrite(_m1LED, LOW); digitalWrite(_m2LED, LOW);
-    _m1BlinkOn = false; _m2BlinkOn = false;
-
-    // MOSFETs off.
-    digitalWrite(_digi1, LOW); digitalWrite(_digi2, LOW);
-    digitalWrite(_digi3, LOW); digitalWrite(_digi4, LOW);
-}
-
-// ----------------------------------------------------------------------------
-// DIGITAL OUTPUTS (MOSFETs 1..4)
-// ----------------------------------------------------------------------------
-void me2110::digital(int pin, int io)
-{
-    int out = _digi1;
+    int out;
     switch (pin) {
         case 1: out = _digi1; break;
         case 2: out = _digi2; break;
         case 3: out = _digi3; break;
         case 4: out = _digi4; break;
-        default: out = _digi1; break;
+        default: return;
     }
-    // Competition-mode gate: outputs forced LOW when track is inactive.
-    if (!outputsAllowed()) {
-        digitalWrite(out, LOW);
+    bool on = _gateOpen && (_reqDigi[pin] == 1);
+    digitalWrite(out, on ? HIGH : LOW);
+}
+
+void me2110::applyMotor(int mot)
+{
+    int EN, INa, INb, ledPin;
+    volatile bool *blinkOn;
+    if (mot == 1) {
+        EN = _m1EN; INa = _m1IN1; INb = _m1IN2; ledPin = _m1LED; blinkOn = &_m1BlinkOn;
+    } else if (mot == 2) {
+        EN = _m2EN; INa = _m2IN3; INb = _m2IN4; ledPin = _m2LED; blinkOn = &_m2BlinkOn;
+    } else {
         return;
     }
-    digitalWrite(out, (io == 1) ? HIGH : LOW);
+
+    int dir = _reqMotDir[mot];
+    int spd = _reqMotSpd[mot];
+
+    if (!_gateOpen || spd == 0) {
+        // Coast: both direction LOW, EN PWM = 0, LED off
+        digitalWrite(INa, LOW); digitalWrite(INb, LOW); analogWrite(EN, 0);
+        digitalWrite(ledPin, LOW);
+        *blinkOn = false;
+        return;
+    }
+
+    if (dir == 2) {
+        digitalWrite(INa, LOW);  digitalWrite(INb, HIGH);
+        analogWrite(EN, spd);
+        digitalWrite(ledPin, *blinkOn ? HIGH : LOW);
+    } else {
+        digitalWrite(INa, HIGH); digitalWrite(INb, LOW);
+        analogWrite(EN, spd);
+        digitalWrite(ledPin, HIGH);
+    }
+}
+
+void me2110::applyAllOutputs()
+{
+    // A restored reverse motor shows its LED on until the sketch's next
+    // moveMotor() call resumes the blink.
+    if (_gateOpen) {
+        if (_reqMotDir[1] == 2 && _reqMotSpd[1] > 0) _m1BlinkOn = true;
+        if (_reqMotDir[2] == 2 && _reqMotSpd[2] > 0) _m2BlinkOn = true;
+    }
+    applyMotor(1);
+    applyMotor(2);
+    for (int p = 1; p <= 4; p++) applyDigital(p);
+}
+
+// ----------------------------------------------------------------------------
+// DIGITAL OUTPUTS (MOSFETs 1..4)
+// Records the command, then drives the pin through the competition gate.
+// pin outside 1..4: no effect (v1.0 silently wrote MOSFET 1).
+// ----------------------------------------------------------------------------
+void me2110::digital(int pin, int io)
+{
+    if (pin < 1 || pin > 4) return;
+
+    noInterrupts();
+    if (_compMode && !_gateTimerRunning) updateGate();
+    _reqDigi[pin] = (io == 1) ? 1 : 0;
+    applyDigital(pin);
+    interrupts();
 }
 
 // ----------------------------------------------------------------------------
@@ -286,57 +416,31 @@ void me2110::moveMotor(int mot, int dir, int spd)
     if (dir != 1 && dir != 2) spd = 0;
 
     spd = clamp255(spd);
+    if (dir != 2) dir = 1;   // stop requests already carry spd == 0
 
-    int EN, INa, INb, ledPin;
-    bool *blinkOn;
-    unsigned long *blinkLast;
+    volatile bool *blinkOn  = (mot == 1) ? &_m1BlinkOn     : &_m2BlinkOn;
+    unsigned long *blinkLast = (mot == 1) ? &_m1BlinkLastMs : &_m2BlinkLastMs;
 
-    if (mot == 1) {
-        EN = _m1EN; INa = _m1IN1; INb = _m1IN2;
-        ledPin = _m1LED; blinkOn = &_m1BlinkOn; blinkLast = &_m1BlinkLastMs;
-    } else {
-        EN = _m2EN; INa = _m2IN3; INb = _m2IN4;
-        ledPin = _m2LED; blinkOn = &_m2BlinkOn; blinkLast = &_m2BlinkLastMs;
-    }
+    noInterrupts();
+    if (_compMode && !_gateTimerRunning) updateGate();
 
-    // Competition-mode gate: when track is inactive, coast the motor and
-    // clear its indicator/blink state regardless of what was requested.
-    if (!outputsAllowed()) {
-        digitalWrite(INa, LOW); digitalWrite(INb, LOW); analogWrite(EN, 0);
-        if (ledPin >= 0) digitalWrite(ledPin, LOW);
-        if (blinkOn) *blinkOn = false;
-        return;
-    }
+    // Record the command. The gate decides whether it is actually driven.
+    _reqMotDir[mot] = dir;
+    _reqMotSpd[mot] = spd;
 
-    if (spd == 0) {
-        // Coast: both direction LOW, EN PWM = 0, LED off
-        digitalWrite(INa, LOW); digitalWrite(INb, LOW); analogWrite(EN, 0);
-        if (ledPin >= 0) digitalWrite(ledPin, LOW);
-        if (blinkOn) *blinkOn = false;
-        return;
-    }
-
-    if (dir == 2) {
-        // Reverse: set direction, run motor, blink LED ~5 Hz
-        digitalWrite(INa, LOW);  digitalWrite(INb, HIGH);
-        analogWrite(EN, spd);
-        if (ledPin >= 0) {
-            unsigned long now = millis();
-            if (now - *blinkLast >= REV_BLINK_PERIOD_MS) {
-                *blinkOn = !*blinkOn;
-                *blinkLast = now;
-            }
-            digitalWrite(ledPin, *blinkOn ? HIGH : LOW);
+    // Reverse-blink bookkeeping (~5 Hz). Forward or stopped clears it.
+    if (dir == 2 && spd > 0) {
+        unsigned long now = millis();
+        if (now - *blinkLast >= REV_BLINK_PERIOD_MS) {
+            *blinkOn = !*blinkOn;
+            *blinkLast = now;
         }
     } else {
-        // Forward: set direction, run motor, LED solid on
-        digitalWrite(INa, HIGH); digitalWrite(INb, LOW);
-        analogWrite(EN, spd);
-        if (ledPin >= 0) {
-            *blinkOn = false;
-            digitalWrite(ledPin, HIGH);
-        }
+        *blinkOn = false;
     }
+
+    applyMotor(mot);
+    interrupts();
 }
 
 // ----------------------------------------------------------------------------

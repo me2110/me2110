@@ -2,6 +2,13 @@
 #define ME2110_H
 #include "Arduino.h"
 
+// The Teensy boards package names its architecture "avr" (teensy:avr), so library.properties
+// lists avr. That also matches an Arduino Uno, so this check stops a build for any other board
+// with a clear message instead of a page of unrelated errors.
+#if !defined(__IMXRT1062__)  // the Teensy 4.x processor; defined by the Teensy core for 4.0 and 4.1
+#error "The me2110 library runs on the Teensy 4.1 only. Select Tools > Board > Teensy > Teensy 4.1."
+#endif
+
 // Pull in the VL53L0X (LIDAR) dependency at the public header level so the
 // Arduino library-discovery pass (which scans .ino files for #includes,
 // then their transitive includes) finds it and adds it to the include
@@ -83,14 +90,30 @@
 //   be called repeatedly (e.g. every loop iteration) while the motor is in
 //   reverse, since the toggle happens inside moveMotor().
 //
-// Competition mode (optional safety gate):
-//   Enable in setup() with robot.competitionMode(true). While enabled, the
-//   track-activation circuit (readButton(1) / trackCircuit()) must read
-//   ACTIVE for moveMotor() and digital() to drive any output. If the track
-//   is not active, those calls force motors to coast and MOSFETs LOW,
-//   regardless of what the sketch requests. Inputs (including readButton(1)
-//   itself) are never affected. Requires moveMotor()/digital() to be called
-//   from loop() so the gate is re-evaluated every iteration.
+// Competition mode (optional safety gate, v1.1.0):
+//   Enable in setup() with robot.competitionMode(true). The gate acts like a
+//   relay in series with every output (both motors, all four MOSFETs):
+//
+//     driven output = output commanded by the sketch AND track active
+//
+//   - Track opens:  all motors coast and all MOSFETs go LOW within ~20 ms,
+//                   automatically, no matter what the sketch is doing.
+//   - Track closes: every output returns to the state the sketch last
+//                   commanded. A brief contact dropout causes a short pause,
+//                   not a dead robot.
+//   - The track must hold a new state for 20 ms before the gate changes.
+//     This filter is fixed and independent of debounceInputs().
+//   - Sketch logic, timers and inputs are never affected. An output left
+//     commanded ON turns back on whenever the track closes, including at the
+//     start of the next match.
+//   - Uses one of the Teensy 4.1's four IntervalTimers (polls D37 at 1 kHz).
+//     If no timer is free, the gate falls back to updating inside
+//     moveMotor(), digital() and trackCircuit() calls.
+//
+// Input debounce (optional, v1.1.0):
+//   robot.debounceInputs(ms) filters readButton(). If an input has not been
+//   read for longer than the window, the next read resyncs to the current
+//   raw value instead of returning a stale state from earlier in the run.
 //
 // LIDAR (VL53L0X time-of-flight, I2C):
 //   robot.readLIDAR() returns distance in millimeters (single-shot).
@@ -132,12 +155,16 @@ public:
     // Set the debounce window in milliseconds applied inside readButton().
     // Pass 0 to disable (default, raw reads). When set, readButton() reports
     // a new state only after the raw reading holds steady for the window.
+    // An input not read for longer than the window resyncs to its raw value
+    // on the next read, so switches polled only in certain states never
+    // return stale values.
     void debounceInputs(unsigned long ms);
 
     // COMPETITION MODE (safety gate)
-    // When enabled, moveMotor() and digital() only drive their outputs while
-    // the track activation circuit is active. Outside that window, outputs
-    // are force-stopped (motors coast, MOSFETs LOW). Off by default.
+    // When enabled, outputs are driven only while the track activation
+    // circuit is active (20 ms filtered). Track open: motors coast, MOSFETs
+    // LOW. Track closed: outputs restore to the last commanded state.
+    // Off by default.
     void competitionMode(bool enabled);
     bool competitionMode();
 
@@ -179,7 +206,7 @@ private:
     int _m1LED, _m2LED;
 
     // Reverse-blink state for motor LEDs
-    bool _m1BlinkOn, _m2BlinkOn;
+    volatile bool _m1BlinkOn, _m2BlinkOn;
     unsigned long _m1BlinkLastMs, _m2BlinkLastMs;
 
     // General-purpose digital outputs (MOSFETs)
@@ -204,6 +231,8 @@ private:
     int           _btnStableState[10];
     int           _btnLastReading[10];
     unsigned long _btnLastChange[10];
+    unsigned long _btnLastCall[10];   // last readButton() call per input
+    bool          _btnEverRead[10];   // false until the first read
 
     // Ultrasonic pins
     int _ultraTrig;
@@ -214,15 +243,30 @@ private:
     bool _lidarInit;
     bool _lidarReady;
 
-    // Competition mode state
-    bool _compMode;
+    // Competition mode state. _gateOpen == true means outputs pass through.
+    // Shared with the IntervalTimer ISR, so volatile.
+    volatile bool _compMode;
+    volatile bool _gateOpen;
+    volatile bool _gateCandidate;          // last raw track reading seen
+    volatile unsigned long _gateCandidateSince;
+    bool _gateTimerRunning;
 
-    // Internal: returns true if outputs should be allowed right now.
-    // Always true when comp mode is off; otherwise mirrors track activation.
-    bool outputsAllowed();
+    // Commanded (requested) output state. The gate decides whether each
+    // request is actually driven. Index 1..4 MOSFETs, 1..2 motors.
+    volatile int _reqDigi[5];
+    volatile int _reqMotDir[3];
+    volatile int _reqMotSpd[3];
 
-    // Internal: drives all outputs (both motors + all 4 MOSFETs) off.
-    void forceAllOutputsOff();
+    // Internal: sample the track pin and update the gate (20 ms filter).
+    // Called from the IntervalTimer ISR, or from output calls as fallback.
+    void updateGate();
+
+    // Internal: drive pins from requested state and gate state.
+    void applyDigital(int pin);
+    void applyMotor(int mot);
+    void applyAllOutputs();
+
+    friend void me2110_gateISR();
 
     // Encoder state
     volatile long _encCount;
