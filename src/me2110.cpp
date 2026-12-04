@@ -129,6 +129,12 @@ me2110::me2110(int /*unused*/)
         _btnEverRead[i]    = false;
     }
 
+#if ME2110_TELEMETRY
+    for (int i = 0; i < 10; i++) _tmBtn[i] = -32768;
+    for (int i = 0; i < 3; i++) { _tmSentDir[i] = 1; _tmSentSpd[i] = 0; }
+    for (int i = 0; i < 5; i++) _tmSentDigi[i] = 0;
+#endif
+
     // LIDAR not initialized yet; init() runs lazily on first readLIDAR() call.
     _lidarInit  = false;
     _lidarReady = false;
@@ -176,13 +182,31 @@ me2110::me2110(int /*unused*/)
 // ----------------------------------------------------------------------------
 // ANALOG INPUTS
 // ----------------------------------------------------------------------------
-int me2110::readPOT() { return analogRead(_potPin); }
+int me2110::readPOT()
+{
+    int v = analogRead(_potPin);
+#if ME2110_TELEMETRY
+    _tmPot = v;
+#endif
+    _tmService();
+    return v;
+}
 
 // ----------------------------------------------------------------------------
 // DIGITAL INPUTS
 // ----------------------------------------------------------------------------
 
 int me2110::readButton(int pin)
+{
+    int v = _readButtonImpl(pin);
+#if ME2110_TELEMETRY
+    if (pin >= 1 && pin <= 9) _tmBtn[pin] = (int16_t)v;
+#endif
+    _tmService();
+    return v;
+}
+
+int me2110::_readButtonImpl(int pin)
 {
     // Compute the raw reading. Buttons return 1 when the input reads LOW
     // (circuit closed to ground / pressed), matching the myDuino convention.
@@ -241,6 +265,7 @@ int me2110::readButton(int pin)
 void me2110::debounceInputs(unsigned long ms)
 {
     _debounceMs = ms;
+    _tmService();
 }
 
 int me2110::trackCircuit()
@@ -249,7 +274,7 @@ int me2110::trackCircuit()
     if (_compMode && !_gateTimerRunning) {
         noInterrupts(); updateGate(); interrupts();
     }
-    return readButton(1);
+    return readButton(1);   // readButton() runs the telemetry service
 }
 
 // ----------------------------------------------------------------------------
@@ -285,6 +310,7 @@ void me2110::competitionMode(bool enabled)
         applyAllOutputs();   // restore whatever the sketch has commanded
         interrupts();
     }
+    _tmService();
 }
 
 bool me2110::competitionMode() { return _compMode; }
@@ -312,6 +338,9 @@ void me2110::updateGate()
         (now - _gateCandidateSince) >= GATE_FILTER_MS) {
         _gateOpen = _gateCandidate;
         applyAllOutputs();
+#if ME2110_TELEMETRY
+        if (_tmStreaming) _tmPushISR('G', 0, _gateOpen ? 1 : 0, 0, now);   // interrupts are off here
+#endif
     }
 }
 
@@ -390,6 +419,7 @@ void me2110::digital(int pin, int io)
     _reqDigi[pin] = (io == 1) ? 1 : 0;
     applyDigital(pin);
     interrupts();
+    _tmService();
 }
 
 // ----------------------------------------------------------------------------
@@ -441,6 +471,7 @@ void me2110::moveMotor(int mot, int dir, int spd)
 
     applyMotor(mot);
     interrupts();
+    _tmService();
 }
 
 // ----------------------------------------------------------------------------
@@ -476,8 +507,8 @@ void me2110::doEncoder()
     _bLastState = _bState;
 }
 
-int me2110::encoderCount() { return (int)_encCount; }
-int me2110::encoderDir()   { return _encDir; }
+int me2110::encoderCount() { _tmService(); return (int)_encCount; }
+int me2110::encoderDir()   { _tmService(); return _encDir; }
 
 // ----------------------------------------------------------------------------
 // ULTRASONIC (RCWL-1601)
@@ -496,9 +527,11 @@ int me2110::readUltrasonic()
 
     // 30 ms timeout bounds the blocking wait and covers the full rated range.
     unsigned long duration = pulseIn(_ultraEcho, HIGH, 30000UL);
-    if (duration == 0) return -1;
-
-    int distance_cm = int((duration * 0.0343f) / 2.0f);
+    int distance_cm = duration == 0 ? -1 : int((duration * 0.0343f) / 2.0f);
+#if ME2110_TELEMETRY
+    _tmUs = distance_cm; _tmUsT = millis();
+#endif
+    _tmService();
     return distance_cm;
 }
 
@@ -522,9 +555,14 @@ int me2110::readLIDAR()
         _lidarReady = _vl53l0x.init();
         _lidarInit  = true;
     }
-    if (!_lidarReady) return -1;
-
-    uint16_t mm = _vl53l0x.readRangeSingleMillimeters();
-    if (_vl53l0x.timeoutOccurred() || mm == 65535) return -1;
-    return (int)mm;
+    int result = -1;
+    if (_lidarReady) {
+        uint16_t mm = _vl53l0x.readRangeSingleMillimeters();
+        if (!_vl53l0x.timeoutOccurred() && mm != 65535) result = (int)mm;
+    }
+#if ME2110_TELEMETRY
+    _tmLidar = result; _tmLidarT = millis();
+#endif
+    _tmService();
+    return result;
 }

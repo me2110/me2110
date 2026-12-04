@@ -1,5 +1,21 @@
 # me2110 library changelog
 
+## 1.2.0
+
+### Telemetry for the Logic Sandbox
+- `robot.telemetry(true)` in `setup()` lets the ME2110 Logic Sandbox show the running robot live over USB: commanded outputs, the competition gate, the track circuit, the inputs the sketch has read, the encoder, and watched variables.
+- `robot.watch("name", variable)` registers up to 16 global numbers, bools or enums. Enums appear in the sandbox by member name when the sketch is loaded there. Passing a String, array or struct stops the build with a plain message.
+- Nothing is sent until the sandbox asks for it. A sketch with telemetry on and no sandbox connected behaves as 1.1.0, apart from one check per library call.
+- Never waits on USB: a frame that does not fit is dropped and counted. Never reads a sensor: snapshots report the values the sketch last read. Streaming stops on its own when the sandbox disconnects or the cable is pulled.
+- Data goes out during library calls. A sketch stuck in `delay()` or a long `while` sends nothing, which the sandbox reports as blocked.
+- The hello frame carries the sketch's build time, so the sandbox can confirm the latest upload is running.
+- `src/me2110_config.h`: set `ME2110_TELEMETRY` to 0 for a build where `telemetry()` and `watch()` compile to nothing.
+- New example: `me2110_Telemetry`.
+- Wire protocol version 1, as described in the ME2110 Telemetry Architecture v0.4. Frames are formatted in a 512-byte buffer (the draft said 256) so a snapshot with 16 watches fits.
+
+### Unchanged
+- Every output, input and timing behavior of 1.1.0. Sketches that do not call `telemetry(true)` run exactly as before.
+
 ## 1.1.0
 
 ### Packaging

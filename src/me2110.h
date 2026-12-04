@@ -1,6 +1,8 @@
 #ifndef ME2110_H
 #define ME2110_H
 #include "Arduino.h"
+#include "me2110_config.h"
+#include <type_traits>
 
 // The Teensy boards package names its architecture "avr" (teensy:avr), so library.properties
 // lists avr. That also matches an Arduino Uno, so this check stops a build for any other board
@@ -122,6 +124,25 @@
 //   ~30..1200 mm; effective max depends on target reflectivity / ambient.
 // ----------------------------------------------------------------------------
 
+// Telemetry (optional, v1.2.0):
+//   robot.telemetry(true) in setup() lets the ME2110 Logic Sandbox show the running robot live
+//   over USB: commanded outputs, the competition gate, inputs the sketch has read, and any
+//   variables registered with robot.watch(). Nothing is sent until the sandbox asks for it, so a
+//   sketch with telemetry on behaves exactly as without it when no sandbox is connected.
+//
+//     enum DriveState { IDLE, APPROACH, STOPPED };
+//     DriveState drive = IDLE;
+//     void setup() {
+//       robot.telemetry(true);
+//       robot.watch("drive", drive);     // up to 16 variables: numbers, bool or enum
+//     }
+//
+//   Telemetry never reads a sensor itself and never waits on USB. Data goes out during library
+//   calls (moveMotor, readButton, ...), which every ME2110 sketch makes on each pass of loop().
+//   Close the Arduino IDE Serial Monitor while the sandbox is connected: only one program can
+//   hold the port. Serial.print() text still appears in the sandbox console.
+// ----------------------------------------------------------------------------
+
 class me2110
 {
 public:
@@ -196,6 +217,31 @@ public:
     void doEncoder();
     int  encoderCount();
     int  encoderDir();
+
+    // TELEMETRY (optional; see the notes above the class)
+    //   telemetry(true): allow streaming to the Logic Sandbox. Off by default.
+    //   watch(name, variable): show a global number, bool or enum by name. Call in setup().
+    //   The name is the label the sandbox shows; use the variable's own name so the sandbox
+    //   can match it to the sketch and show enum states by name.
+#if ME2110_TELEMETRY
+    // Inline so it compiles inside the sketch: __DATE__ and __TIME__ are the sketch's build time,
+    // which the sandbox shows to confirm the latest upload is running.
+    inline void telemetry(bool enabled) { _tmEnable(enabled, __DATE__ " " __TIME__); }
+    template <typename T> void watch(const char *name, T &variable)
+    {
+        static_assert(std::is_arithmetic<T>::value || std::is_enum<T>::value,
+            "robot.watch() takes a global number, bool or enum variable, not a String, array or struct.");
+        static_assert(sizeof(T) <= 8, "robot.watch() takes variables of 8 bytes or less.");
+        const char tag = std::is_enum<T>::value ? 'E'
+                       : std::is_same<T, bool>::value ? 'b'
+                       : std::is_floating_point<T>::value ? 'f'
+                       : std::is_signed<T>::value ? 'i' : 'u';
+        _tmWatch(name, (const volatile void *)&variable, (uint8_t)sizeof(T), tag);
+    }
+#else
+    inline void telemetry(bool) {}
+    template <typename T> void watch(const char *, T &) {}
+#endif
 
 private:
     // Motor driver pins (ENx are PWM, INx are digital direction)
@@ -276,6 +322,51 @@ private:
 
     // helpers
     static int clamp255(int v) { return (v < 0) ? 0 : (v > 255 ? 255 : v); }
+    int _readButtonImpl(int pin);
+
+    // ---- telemetry state (me2110_telemetry.cpp)
+    // _tmService() runs at the end of every library call. With telemetry off it is one boolean test.
+#if ME2110_TELEMETRY
+    inline void _tmService() { if (_tmOn) _tmServiceSlow(); }
+#else
+    inline void _tmService() {}
+#endif
+    void _tmEnable(bool on, const char *build);
+    void _tmWatch(const char *name, const volatile void *addr, uint8_t size, char tag);
+    void _tmServiceSlow();
+    void _tmListen();
+    void _tmCommand();
+    void _tmHello();
+    void _tmSnapshot(unsigned long now);
+    void _tmFlushEvents();
+    void _tmPushISR(uint8_t kind, uint8_t idx, double a, double b, unsigned long t);
+    bool _tmSend(const char *buf, int len);
+    double _tmRead(uint8_t i) const;
+
+    static const uint8_t TM_WATCHES = 16;
+    static const uint8_t TM_RING = 64;
+    struct TmWatch { const char *name; const volatile void *addr; uint8_t size; char tag; double last; };
+    struct TmEvent { unsigned long t; uint8_t kind; uint8_t idx; double a; double b; };
+
+    bool _tmOn = false;               // telemetry(true) was called
+    bool _tmStreaming = false;        // the sandbox sent a start command and is still connected
+    const char *_tmBuild = "";
+    unsigned long _tmPeriod = 50;     // snapshot period, ms
+    unsigned long _tmLastSnap = 0, _tmLastListen = 0, _tmLastCall = 0, _tmGap = 0;
+    unsigned long _tmDropped = 0;
+    TmWatch _tmW[TM_WATCHES];
+    uint8_t _tmWN = 0;
+    volatile TmEvent _tmRingBuf[TM_RING];
+    volatile uint8_t _tmHead = 0, _tmTail = 0;
+    char _tmCmd[24];
+    uint8_t _tmCmdLen = 0;
+    bool _tmInCmd = false;
+    // last values the sketch read, and when (-32768 = never read)
+    int16_t _tmBtn[10];
+    int _tmUs = -32768, _tmLidar = -32768, _tmPot = -32768;
+    unsigned long _tmUsT = 0, _tmLidarT = 0;
+    // last commanded outputs sent, to detect changes
+    int _tmSentDir[3], _tmSentSpd[3], _tmSentDigi[5];
 };
 
 #endif // ME2110_H

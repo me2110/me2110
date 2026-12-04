@@ -2,7 +2,7 @@
 
 Arduino library for the ME2110 Teensy 4.1 driver board at Georgia Tech. One object, `me2110 robot;`, drives both motors and all four MOSFET outputs and reads every sensor and switch on the board.
 
-Current version: **1.1.0**. See [CHANGELOG.md](CHANGELOG.md).
+Current version: **1.2.0**. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -47,6 +47,8 @@ void loop() {
 | `readLIDAR()` | mm, or -1 | VL53L0X distance. -1 means no reading |
 | `doEncoder()` | | Call from the D2 and D3 interrupt handler |
 | `encoderCount()`, `encoderDir()` | | Encoder position and last direction |
+| `telemetry(on)` | | Let the Logic Sandbox show the running robot over USB |
+| `watch("name", variable)` | | Show a global number, bool or enum in the sandbox, up to 16 |
 
 The comments in [src/me2110.h](src/me2110.h) give the pin map and the full behavior of every function.
 
@@ -56,6 +58,11 @@ File > Examples > me2110 in the Arduino IDE:
 
 - **ME2110_Actuator_and_Inputs**, **ME2110_Encoder_Test**, **ME2110_LIDAR_Test**, **ME2110_Potentiometer_Test**, **ME2110_Ultrasonic_Test**: kit checks, one per part of the board
 - **me2110_BenchTest**: every library function, run one at a time from the Serial Monitor
+- **me2110_Telemetry**: a bumper-stop drive set up for live viewing in the Logic Sandbox
+
+## Live telemetry
+
+Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` for each state or variable to see. Upload, close the Arduino IDE Serial Monitor, then press **Connect** on the Hardware tab of the Logic Sandbox's Simulation page (Chrome or Edge on a computer). Nothing is sent until the sandbox asks, so the same sketch runs unchanged on the competition track.
 
 ## Testing the library
 
