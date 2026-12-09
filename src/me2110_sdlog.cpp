@@ -40,7 +40,7 @@ static constexpr unsigned long STATS_MS = 5000;
 
 static FsFile sdFile;
 static RingBuf<FsFile, RING> sdRing;
-static char sdName[16];
+static char sdName[24];
 static bool sdFull = false;
 static uint32_t sdWn = 0, sdWmax = 0, sdBusy = 0, sdOver = 0, sdHi = 0, sdGapMax = 0;
 static unsigned long sdLastStats = 0;
@@ -114,7 +114,7 @@ void me2110::_sdProbe()
     }
 
     const int last = lastRunNumber();
-    char prev[16] = "";
+    char prev[24] = "";
     long trimmed = -1;
     if (last > 0) { snprintf(prev, sizeof(prev), "RUN_%04d.TXT", last); trimmed = trimPrevious(prev); }
     if (last >= 9999) { Serial.println("me2110: SD card already holds RUN_9999.TXT, not logging. Move the RUN files off the card."); return; }

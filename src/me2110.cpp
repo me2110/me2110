@@ -63,14 +63,42 @@ static constexpr unsigned long REV_BLINK_PERIOD_MS = 100;
 static constexpr unsigned long GATE_FILTER_MS   = 20;
 static constexpr unsigned long GATE_POLL_US     = 1000;
 
-// Gate timer and the instance it services. The library supports a single
+// ME2110_FAST_INPUTS (me2110_config.h): timer-sampled switches and range
+// sensor reads that do not wait. 0 restores the v1.2.0 behavior.
+static constexpr bool FAST_INPUTS = ME2110_FAST_INPUTS;
+
+// A closure caught between two reads is reported only while the sketch is
+// polling that input: its previous read was no longer ago than this.
+static constexpr unsigned long INPUT_POLL_MS    = 200;
+// A range sensor read waits for a fresh measurement when the previous read
+// was longer ago than this (the sketch is not reading it continuously).
+static constexpr unsigned long SENSOR_POLL_MS   = 200;
+// Ultrasonic: time between pings, and the longest echo that counts (30 ms,
+// about 5 m, the same limit the blocking read used).
+static constexpr unsigned long US_CYCLE_MS      = 60;
+static constexpr uint32_t      US_MAX_ECHO_US   = 30000;
+// LIDAR: how often the sensor is asked whether a measurement is ready, how
+// long without one before the sensor counts as lost, and how often a lost
+// sensor is started again.
+static constexpr unsigned long LIDAR_POLL_MS    = 5;
+static constexpr unsigned long LIDAR_LOST_MS    = 200;
+static constexpr unsigned long LIDAR_RETRY_MS   = 1000;
+
+// The 1 kHz tick and the instance it services. The library supports a single
 // me2110 object per sketch, which is how every ME2110 sketch is written.
+// The tick runs the competition gate and, while a debounce window is set,
+// samples the switch inputs.
 static IntervalTimer _gateTimer;
 static me2110 *_gateInstance = nullptr;
 
 void me2110_gateISR()
 {
-    if (_gateInstance) _gateInstance->updateGate();
+    if (_gateInstance) _gateInstance->tick();
+}
+
+void me2110_echoISR()
+{
+    if (_gateInstance) _gateInstance->echoEdge();
 }
 
 // ----------------------------------------------------------------------------
@@ -127,6 +155,7 @@ me2110::me2110(int /*unused*/)
         _btnLastChange[i]  = 0;
         _btnLastCall[i]    = 0;
         _btnEverRead[i]    = false;
+        _inStable[i] = 0; _inCount[i] = 0; _inLatch[i] = false;
     }
 
 #if ME2110_TELEMETRY
@@ -223,24 +252,32 @@ int me2110::_readButtonImpl(int pin)
     //   7 -> D0   (SPI1 CS1   repurposed as digital in)
     //   8 -> A0   emergency / analog-threshold input
     //   9 -> A1   emergency / analog-threshold input
-    int reading;
-    switch (pin) {
-        case 1: reading = !digitalRead(_trackIn); break;
-        case 2: reading = !digitalRead(_encA);    break;
-        case 3: reading = !digitalRead(_encB);    break;
-        case 4: reading = !digitalRead(_sckPin);  break;
-        case 5: reading = !digitalRead(_mosiPin); break;
-        case 6: reading = !digitalRead(_misoPin); break;
-        case 7: reading = !digitalRead(_csPin);   break;
-        case 8: reading = !digitalRead(_a0Pin);   break;
-        case 9: reading = !digitalRead(_a1Pin);   break;
-        default: return 0;
-    }
+    if (pin < 1 || pin > 9) return 0;
 
     // No window set: return the raw reading with no debounce filtering.
-    if (_debounceMs == 0) return reading;
+    if (_debounceMs == 0) return rawButton(pin);
 
     unsigned long now = millis();
+
+    // Timer-sampled filter (v1.3.0). The tick keeps the filtered state current,
+    // so there is nothing to resync however long ago this input was last read.
+    if (FAST_INPUTS && _gateTimerRunning) {
+        noInterrupts();
+        const int  stable  = _inStable[pin];
+        const bool latched = _inLatch[pin];
+        _inLatch[pin] = false;
+        interrupts();
+        // A closure that came and went since the last read counts once, but only
+        // while the sketch is polling this input. Otherwise a bump from before
+        // the sketch started looking would be reported late.
+        const bool polling = _btnEverRead[pin] && (now - _btnLastCall[pin]) <= INPUT_POLL_MS;
+        _btnLastCall[pin] = now;
+        _btnEverRead[pin] = true;
+        return (stable || (latched && polling)) ? 1 : 0;
+    }
+
+    // No timer available (or ME2110_FAST_INPUTS 0): filter inside this call.
+    const int reading = rawButton(pin);
 
     // Resync: if this input was never read, or has not been read for longer
     // than the debounce window, its stored state is stale (it may be from an
@@ -265,9 +302,69 @@ int me2110::_readButtonImpl(int pin)
     return _btnStableState[pin];
 }
 
+// One switch input as the pin reads right now: 1 = closed (pin LOW).
+int me2110::rawButton(int pin)
+{
+    switch (pin) {
+        case 1: return !digitalRead(_trackIn);
+        case 2: return !digitalRead(_encA);
+        case 3: return !digitalRead(_encB);
+        case 4: return !digitalRead(_sckPin);
+        case 5: return !digitalRead(_mosiPin);
+        case 6: return !digitalRead(_misoPin);
+        case 7: return !digitalRead(_csPin);
+        case 8: return !digitalRead(_a0Pin);
+        case 9: return !digitalRead(_a1Pin);
+        default: return 0;
+    }
+}
+
+// Runs in the 1 kHz tick while a debounce window is set. A new state is
+// accepted once it has been sampled more than _debounceMs times in a row,
+// which is "held for more than the window" at one sample per millisecond.
+void me2110::sampleInputs()
+{
+    const unsigned long need = _debounceMs;
+    for (int pin = 1; pin <= 9; pin++) {
+        const uint8_t raw = (uint8_t)rawButton(pin);
+        if (raw == _inStable[pin]) { _inCount[pin] = 0; continue; }
+        if (++_inCount[pin] > need) {
+            _inStable[pin] = raw;
+            _inCount[pin]  = 0;
+            if (raw) _inLatch[pin] = true;   // a closure: remember it until the next read
+        }
+    }
+}
+
+void me2110::tick()
+{
+    updateGate();                         // returns at once when competition mode is off
+    if (_debounceMs != 0) sampleInputs();
+}
+
+// Start the shared 1 kHz tick if it is not running. If all four IntervalTimers
+// are taken, the gate and the debounce filter fall back to running inside
+// library calls.
+void me2110::startTick()
+{
+    if (_gateTimerRunning) return;
+    _gateInstance = this;
+    _gateTimerRunning = _gateTimer.begin(me2110_gateISR, GATE_POLL_US);
+}
+
 void me2110::debounceInputs(unsigned long ms)
 {
+    if (ms > 1000) ms = 1000;
+    noInterrupts();
     _debounceMs = ms;
+    // Start the filter from what the switches read now, with no closure pending.
+    for (int pin = 1; pin <= 9; pin++) {
+        _inStable[pin] = (uint8_t)rawButton(pin);
+        _inCount[pin]  = 0;
+        _inLatch[pin]  = false;
+    }
+    interrupts();
+    if (FAST_INPUTS && ms != 0) startTick();
     _tmService();
 }
 
@@ -300,14 +397,12 @@ void me2110::competitionMode(bool enabled)
         applyAllOutputs();
         interrupts();
 
-        if (!_gateTimerRunning) {
-            _gateInstance = this;
-            _gateTimerRunning = _gateTimer.begin(me2110_gateISR, GATE_POLL_US);
-            // If all four IntervalTimers are taken, the gate is serviced
-            // from moveMotor(), digital() and trackCircuit() instead.
-        }
+        // If all four IntervalTimers are taken, the gate is serviced
+        // from moveMotor(), digital() and trackCircuit() instead.
+        startTick();
     } else {
-        if (_gateTimerRunning) {
+        // The tick keeps running if the debounce filter still needs it.
+        if (_gateTimerRunning && !(FAST_INPUTS && _debounceMs != 0)) {
             _gateTimer.end();
             _gateTimerRunning = false;
         }
@@ -523,53 +618,170 @@ int me2110::encoderDir()   { _tmService(); return _encDir; }
 // high for the round-trip flight time of the burst. Distance follows from
 // the speed of sound (0.0343 cm/us), halved for the round trip.
 //
-// Returns distance in centimeters, or -1 if ECHO never goes high within the
-// timeout (no target in range, or the sensor is unpowered/disconnected).
+// Returns distance in centimeters, or -1 if no echo came back within 30 ms
+// (no target in range, or the sensor is unpowered/disconnected).
+//
+// v1.3.0: the echo is timed by a pin interrupt, so this call does not wait.
+// While the sketch keeps calling it, the sensor is pinged about every 60 ms
+// and the call returns the latest finished measurement. The first call, and
+// the first call after a pause of more than 200 ms, pings and waits for the
+// echo (up to 30 ms), so a sketch that reads the sensor once gets a current
+// value. ECHO has a pull-down, so an unplugged sensor reads -1 instead of noise.
 // ----------------------------------------------------------------------------
-int me2110::readUltrasonic()
+
+// Pin interrupt on ECHO (both edges): time the high pulse.
+void me2110::echoEdge()
 {
+    const uint32_t t = micros();
+    if (digitalRead(_ultraEcho)) { _usRiseUs = t; _usHigh = true; }
+    else if (_usHigh)            { _usWidthUs = t - _usRiseUs; _usHigh = false; _usNew = true; }
+}
+
+// Send one ping. Any echo still in flight from the previous ping is dropped.
+void me2110::usPing()
+{
+    noInterrupts(); _usNew = false; _usHigh = false; interrupts();
     digitalWrite(_ultraTrig, LOW);  delayMicroseconds(2);
     digitalWrite(_ultraTrig, HIGH); delayMicroseconds(10);
     digitalWrite(_ultraTrig, LOW);
+    _usTrigMs  = millis();
+    _usPending = true;
+}
 
-    // 30 ms timeout bounds the blocking wait and covers the full rated range.
-    unsigned long duration = pulseIn(_ultraEcho, HIGH, 30000UL);
-    int distance_cm = duration == 0 ? -1 : int((duration * 0.0343f) / 2.0f);
+// Take a finished echo, if the interrupt has one.
+void me2110::usCollect()
+{
+    noInterrupts();
+    const bool got = _usNew; const uint32_t width = _usWidthUs; _usNew = false;
+    interrupts();
+    if (!got) return;
+    _usPending = false;
+    _usLast    = (width > US_MAX_ECHO_US) ? -1 : int((width * 0.0343f) / 2.0f);
+    _usDoneMs  = millis();
+}
+
+int me2110::readUltrasonic()
+{
+    if (!FAST_INPUTS) {
+        // v1.2.0 behavior: ping and wait for the echo.
+        digitalWrite(_ultraTrig, LOW);  delayMicroseconds(2);
+        digitalWrite(_ultraTrig, HIGH); delayMicroseconds(10);
+        digitalWrite(_ultraTrig, LOW);
+        unsigned long duration = pulseIn(_ultraEcho, HIGH, 30000UL);
+        _usLast = duration == 0 ? -1 : int((duration * 0.0343f) / 2.0f);
+        _usDoneMs = millis();
+    } else {
+        if (!_usAttached) {
+            pinMode(_ultraEcho, INPUT_PULLDOWN);
+            _gateInstance = this;
+            attachInterrupt(digitalPinToInterrupt(_ultraEcho), me2110_echoISR, CHANGE);
+            _usAttached = true;
+        }
+        const unsigned long now = millis();
+        const bool polling = _usEver && (now - _usLastCall) <= SENSOR_POLL_MS;
+        _usLastCall = now;
+        _usEver = true;
+        if (!polling) {
+            // First read, or first after a pause: measure now and wait for it.
+            usPing();
+            const uint32_t t0 = micros();
+            while (!_usNew && (micros() - t0) < US_MAX_ECHO_US + 2000UL) { }
+            if (_usNew) usCollect();
+            else { _usLast = -1; _usDoneMs = millis(); }   // no echo; a late one reads over the limit and is dropped
+        } else {
+            usCollect();
+            if (now - _usTrigMs >= US_CYCLE_MS) {
+                if (_usPending) { _usLast = -1; _usDoneMs = now; }   // the last ping never came back
+                usPing();
+            }
+        }
+    }
 #if ME2110_TELEMETRY
-    _tmUs = distance_cm; _tmUsT = millis();
+    _tmUs = _usLast; _tmUsT = _usDoneMs;
 #endif
     _tmService();
-    return distance_cm;
+    return _usLast;
 }
 
 // ----------------------------------------------------------------------------
 // LIDAR (VL53L0X time-of-flight, I2C)
-// Single-shot read returning distance in millimeters. Lazy-initializes the
-// sensor on the first call so student sketches don't need to add any
-// setup() boilerplate. Returns -1 if the sensor can't be initialized or if
-// the read times out.
+// Returns distance in millimeters. Lazy-initializes the sensor on the first
+// call so student sketches don't need to add any setup() boilerplate.
+// Returns -1 if the sensor can't be initialized or stops answering.
+//
+// v1.3.0: the sensor measures continuously (about every 33 ms) and this call
+// returns the latest finished measurement without waiting. It asks the sensor
+// whether a new one is ready at most every 5 ms, which costs one short I2C
+// read. The first call, and the first call after a pause of more than 200 ms,
+// waits for a fresh measurement, so a sketch that reads the sensor once gets
+// a current value. A sensor that fails to start, or stops answering for
+// 200 ms, reads -1 and is started again once per second.
 //
 // Wiring: VL53L0X SDA -> Teensy 4.1 A4, SCL -> A5 (default Wire bus),
 // VIN -> 3.3V or 5V (carriers vary; check the breakout's regulator), GND.
 // ----------------------------------------------------------------------------
+void me2110::lidarStore(unsigned int mm)
+{
+    if (_vl53l0x.timeoutOccurred() || _vl53l0x.last_status != 0 || mm == 65535) {
+        // The sensor did not answer: report -1 and start it again later.
+        _lidarLast = -1; _lidarReady = false; _lidarInitMs = millis();
+        return;
+    }
+    _lidarLast   = (int)mm;
+    _lidarGoodMs = millis();
+}
+
 int me2110::readLIDAR()
 {
-    if (!_lidarInit) {
-        Wire.begin();
-        // 50 ms I2C transaction timeout is plenty for single-shot reads
-        // and keeps the sketch responsive if the sensor is missing.
-        _vl53l0x.setTimeout(50);
-        _lidarReady = _vl53l0x.init();
-        _lidarInit  = true;
-    }
-    int result = -1;
-    if (_lidarReady) {
-        uint16_t mm = _vl53l0x.readRangeSingleMillimeters();
-        if (!_vl53l0x.timeoutOccurred() && mm != 65535) result = (int)mm;
+    if (!FAST_INPUTS) {
+        // v1.2.0 behavior: one single-shot measurement per call.
+        if (!_lidarInit) {
+            Wire.begin();
+            _vl53l0x.setTimeout(50);
+            _lidarReady = _vl53l0x.init();
+            _lidarInit  = true;
+        }
+        _lidarLast = -1;
+        if (_lidarReady) {
+            uint16_t mm = _vl53l0x.readRangeSingleMillimeters();
+            if (!_vl53l0x.timeoutOccurred() && mm != 65535) _lidarLast = (int)mm;
+        }
+        _lidarGoodMs = millis();
+    } else {
+        const unsigned long now = millis();
+        bool polling = _lidarEver && (now - _lidarLastCall) <= SENSOR_POLL_MS;
+        _lidarLastCall = now;
+        _lidarEver = true;
+
+        if (!_lidarReady && (!_lidarInit || (now - _lidarInitMs) >= LIDAR_RETRY_MS)) {
+            if (!_lidarInit) Wire.begin();
+            // 50 ms I2C timeout keeps the sketch responsive if the sensor is missing.
+            _vl53l0x.setTimeout(50);
+            _lidarReady  = _vl53l0x.init();
+            _lidarInit   = true;
+            _lidarInitMs = millis();
+            _lidarLast   = -1;
+            if (_lidarReady) { _vl53l0x.startContinuous(); _lidarGoodMs = millis(); polling = false; }
+        }
+        if (_lidarReady) {
+            if (!polling) {
+                // First read, or first after a pause: drop a measurement that has been
+                // waiting in the sensor, then wait for a fresh one (about 33 ms).
+                if (_vl53l0x.readReg(VL53L0X::RESULT_INTERRUPT_STATUS) & 0x07) (void)_vl53l0x.readRangeContinuousMillimeters();
+                lidarStore(_vl53l0x.readRangeContinuousMillimeters());
+                _lidarPollMs = millis();
+            } else if (now - _lidarPollMs >= LIDAR_POLL_MS) {
+                _lidarPollMs = now;
+                const uint8_t ready = _vl53l0x.readReg(VL53L0X::RESULT_INTERRUPT_STATUS) & 0x07;
+                if (_vl53l0x.last_status != 0) lidarStore(65535);                       // no answer on the bus
+                else if (ready) lidarStore(_vl53l0x.readRangeContinuousMillimeters());
+                else if (now - _lidarGoodMs > LIDAR_LOST_MS) lidarStore(65535);        // stopped measuring
+            }
+        }
     }
 #if ME2110_TELEMETRY
-    _tmLidar = result; _tmLidarT = millis();
+    _tmLidar = _lidarLast; _tmLidarT = (_lidarLast < 0) ? millis() : _lidarGoodMs;   // when this value was measured
 #endif
     _tmService();
-    return result;
+    return _lidarLast;
 }

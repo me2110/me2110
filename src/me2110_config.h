@@ -8,6 +8,20 @@
 // Library version, reported in the telemetry hello. Keep in step with library.properties.
 #define ME2110_VERSION "1.3.0"
 
+// ME2110_FAST_INPUTS
+//   1 (default): inputs that never hold up loop() (v1.3.0).
+//                - debounceInputs() filters the switches in a 1 kHz timer, so the filter no
+//                  longer depends on how fast loop() runs, and a closure that starts and ends
+//                  between two readButton() calls is still reported once.
+//                - readUltrasonic() and readLIDAR() return the latest finished measurement
+//                  without waiting for the sensor.
+//   0          : the v1.2.0 behavior, for comparison on the bench: debounce runs inside
+//                readButton(), readUltrasonic() waits up to 30 ms for the echo and readLIDAR()
+//                waits about 33 ms for each measurement.
+#ifndef ME2110_FAST_INPUTS
+#define ME2110_FAST_INPUTS 1
+#endif
+
 // ME2110_TELEMETRY
 //   1 (default): robot.telemetry() and robot.watch() stream data to the ME2110 Logic Sandbox
 //                after the sandbox asks for it over USB.

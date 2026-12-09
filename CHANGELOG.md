@@ -13,6 +13,20 @@
 - Serial.print() text is not logged.
 - `src/me2110_config.h`: `ME2110_SDLOG` (default 1), `ME2110_SDLOG_MS` (snapshot period, default 50), `ME2110_SDLOG_PREALLOC` (default 16 MB, about 90 minutes). `ME2110_TELEMETRY 0` also turns SD logging off.
 
+### Inputs that do not hold up loop()
+- **Switches are sampled in a timer.** With `debounceInputs(ms)` set, the library reads every switch input once per millisecond in the same IntervalTimer competition mode uses, and accepts a new state after it has held for more than `ms`. The filter no longer depends on how fast `loop()` runs. Before, the filter ran inside `readButton()`, so a loop slower than the window turned it off without notice.
+- **Short closures are not lost.** A closure that is accepted and then ends between two `readButton()` calls is reported once on the next call, while the sketch is polling that input (its last read was within 200 ms). A closure from a time when the sketch was not reading the input is never reported late.
+- A closure shorter than the window is still ignored as bounce. To count a 10 ms closure, use a window of 5. The window is limited to 1000 ms.
+- `debounceInputs(0)`, the default, is unchanged: `readButton()` returns the pin as it reads at that instant.
+- **`readUltrasonic()` does not wait for the echo.** A pin interrupt times the echo. While the sketch keeps calling, the sensor is pinged about every 60 ms and the call returns the latest finished measurement in microseconds. Before, each call waited up to 30 ms.
+- **`readLIDAR()` does not wait for the sensor.** The VL53L0X runs in continuous mode, about one measurement every 33 ms, and the call returns the latest one. It checks the sensor for a new measurement at most every 5 ms. Before, each call waited about 33 ms.
+- The first read of either sensor, and the first after a pause of more than 200 ms, waits for a fresh measurement, so a sketch that reads a sensor once gets a current value.
+- Reads closer together than one measurement return the same value. Code that averages several reads in a row now averages copies. Take one reading every 60 ms (ultrasonic) or 35 ms (LIDAR).
+- The ultrasonic ECHO pin has a pull-down, so an unplugged sensor reads -1 instead of noise.
+- A LIDAR that fails to start or stops answering reads -1 and is started again once per second. Before, a failed start lasted until power was cycled.
+- `src/me2110_config.h`: `ME2110_FAST_INPUTS 0` restores the v1.2.0 behavior of all three, for comparison on the bench.
+- `extras/hosttest`: a desktop test that runs the library source against a simulated Teensy.
+
 ### Competition mode
 - `competitionMode(true)` has no effect when competition mode is already on. Before, each call closed the gate and restarted its 20 ms filter, so a sketch that called it on every pass of `loop()` never drove an output.
 

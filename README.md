@@ -64,6 +64,10 @@ File > Examples > me2110 in the Arduino IDE:
 
 Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` for each state or variable to see. Upload, close the Arduino IDE Serial Monitor, then press **Connect Teensy** on the Hardware tab of the Logic Sandbox's Analysis page (Chrome or Edge on a computer). Nothing is sent until the sandbox asks, so the same sketch runs unchanged on the competition track.
 
+## Inputs and loop speed
+
+Since v1.3.0 no input call holds up `loop()`. `readUltrasonic()` and `readLIDAR()` return the latest finished measurement (a new one about every 60 ms and 33 ms). With `robot.debounceInputs(5)` in `setup()`, the switches are filtered once per millisecond in a timer, and a press that comes and goes between two `readButton()` calls is still reported once. See `CHANGELOG.md` for the rules.
+
 ## SD card logging
 
 Put a FAT32 microSD card (32 GB or less) in the Teensy 4.1's built-in slot before power-up. The library logs every session to `RUN_0001.TXT`, `RUN_0002.TXT`, and so on, with no sketch change. Move the card to a computer and press **Open SD log** on the Hardware tab of the Logic Sandbox. `robot.telemetry(true)` and `robot.watch()` add the build stamp and named variables, as they do for USB. Writes never wait on the card, so loop timing is unchanged. See `CHANGELOG.md` for details.

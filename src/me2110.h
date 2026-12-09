@@ -108,14 +108,35 @@
 //   - Sketch logic, timers and inputs are never affected. An output left
 //     commanded ON turns back on whenever the track closes, including at the
 //     start of the next match.
-//   - Uses one of the Teensy 4.1's four IntervalTimers (polls D37 at 1 kHz).
-//     If no timer is free, the gate falls back to updating inside
-//     moveMotor(), digital() and trackCircuit() calls.
+//   - Uses one of the Teensy 4.1's four IntervalTimers (polls D37 at 1 kHz),
+//     shared with debounceInputs(). If no timer is free, the gate falls back
+//     to updating inside moveMotor(), digital() and trackCircuit() calls.
 //
-// Input debounce (optional, v1.1.0):
-//   robot.debounceInputs(ms) filters readButton(). If an input has not been
-//   read for longer than the window, the next read resyncs to the current
-//   raw value instead of returning a stale state from earlier in the run.
+// Input debounce (optional, v1.1.0, timer-sampled since v1.3.0):
+//   robot.debounceInputs(ms) filters readButton(). The library samples every
+//   switch input once per millisecond in a timer and accepts a new state only
+//   after it has held for more than ms milliseconds. Because the sampling runs
+//   in the timer, the filter works the same however slow loop() is.
+//
+//   - A closure that is accepted and then ends between two readButton() calls
+//     is still reported: the next call returns 1 once. This applies only while
+//     the sketch is polling that input (its last read was within 200 ms), so a
+//     bump that happened while the sketch was not looking is never reported late.
+//   - A closure shorter than the window is treated as bounce and ignored. To
+//     count a 10 ms closure, use a window of 5.
+//   - With debounceInputs(0), the default, readButton() returns the pin as it
+//     reads at that instant, bounce included.
+//   - Uses the same IntervalTimer as competition mode. If no timer is free,
+//     the filter runs inside readButton() as it did in v1.2.0.
+//
+// Range sensors without waiting (v1.3.0):
+//   readUltrasonic() and readLIDAR() return the most recent finished
+//   measurement and do not hold up loop(). The ultrasonic sensor is pinged
+//   about every 60 ms and the LIDAR measures continuously, about every 33 ms,
+//   for as long as the sketch keeps calling the read function. The first call,
+//   and the first call after a pause of more than 200 ms, waits for a fresh
+//   measurement (up to 30 ms ultrasonic, about 35 ms LIDAR), so a sketch that
+//   reads a sensor once still gets a current value.
 //
 // LIDAR (VL53L0X time-of-flight, I2C):
 //   robot.readLIDAR() returns distance in millimeters (single-shot).
@@ -191,12 +212,11 @@ public:
     int  trackCircuit();
 
     // INPUT DEBOUNCE (optional)
-    // Set the debounce window in milliseconds applied inside readButton().
-    // Pass 0 to disable (default, raw reads). When set, readButton() reports
-    // a new state only after the raw reading holds steady for the window.
-    // An input not read for longer than the window resyncs to its raw value
-    // on the next read, so switches polled only in certain states never
-    // return stale values.
+    // Set the debounce window in milliseconds, 0 to 1000. Pass 0 to disable
+    // (default, raw reads). When set, the switches are sampled every
+    // millisecond in a timer and readButton() reports a new state only after
+    // it has held steady for more than the window. A closure that is accepted
+    // and ends between two reads is reported once on the next read.
     void debounceInputs(unsigned long ms);
 
     // COMPETITION MODE (safety gate)
@@ -296,21 +316,45 @@ private:
 
     // Input debounce state, indexed by readButton pin number 1..9
     // (index 0 unused). _debounceMs == 0 disables debouncing.
-    unsigned long _debounceMs;
+    volatile unsigned long _debounceMs;
     int           _btnStableState[10];
     int           _btnLastReading[10];
     unsigned long _btnLastChange[10];
     unsigned long _btnLastCall[10];   // last readButton() call per input
     bool          _btnEverRead[10];   // false until the first read
 
+    // Timer-sampled switch inputs, indexed 1..9. Written by the 1 kHz tick while a debounce
+    // window is set, read by readButton() with interrupts off.
+    volatile uint8_t  _inStable[10];   // filtered state: 1 = closed
+    volatile uint16_t _inCount[10];    // samples in a row that differ from the filtered state
+    volatile bool     _inLatch[10];    // a closure was accepted since the last read
+    int  rawButton(int pin);
+    void sampleInputs();
+    void startTick();
+    void tick();
+
     // Ultrasonic pins
     int _ultraTrig;
     int _ultraEcho;
+    // Ultrasonic, measured by a pin interrupt on ECHO
+    volatile uint32_t _usRiseUs = 0, _usWidthUs = 0;
+    volatile bool _usHigh = false, _usNew = false;
+    bool _usAttached = false, _usEver = false, _usPending = false;
+    unsigned long _usTrigMs = 0, _usLastCall = 0, _usDoneMs = 0;
+    int _usLast = -1;
+    void echoEdge();
+    void usPing();
+    void usCollect();
+    friend void me2110_echoISR();
 
     // LIDAR (VL53L0X) lazy-init state. Sensor instance lives in me2110.cpp
     // to keep the VL53L0X library out of this header.
     bool _lidarInit;
     bool _lidarReady;
+    bool _lidarEver = false;
+    unsigned long _lidarLastCall = 0, _lidarInitMs = 0, _lidarPollMs = 0, _lidarGoodMs = 0;
+    int _lidarLast = -1;
+    void lidarStore(unsigned int mm);
 
     // Competition mode state. _gateOpen == true means outputs pass through.
     // Shared with the IntervalTimer ISR, so volatile.
@@ -318,7 +362,7 @@ private:
     volatile bool _gateOpen;
     volatile bool _gateCandidate;          // last raw track reading seen
     volatile unsigned long _gateCandidateSince;
-    bool _gateTimerRunning;
+    bool _gateTimerRunning;                // the 1 kHz tick (gate and switch sampling) is running
 
     // Commanded (requested) output state. The gate decides whether each
     // request is actually driven. Index 1..4 MOSFETs, 1..2 motors.

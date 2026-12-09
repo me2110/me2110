@@ -1,0 +1,90 @@
+#include "me2110.h"
+#include <functional>
+#include <vector>
+#include <cstdio>
+extern unsigned long long g_us; void step(unsigned long long);
+extern std::function<int(int, unsigned long long)> g_pinLevel; extern double g_distCm; extern bool g_usPlugged, g_lidarPlugged; extern int g_lidarMm, g_i2cReads;
+me2110 robot;
+static int fails = 0;
+static void ok(bool c, const char *fmt, ...) { va_list a; va_start(a, fmt); printf(c ? "  ok    " : "  FAIL  "); vprintf(fmt, a); printf("\n"); va_end(a); if (!c) fails++; }
+struct Win { unsigned long long a, b; };          // closed from a to b, in ms
+static std::vector<Win> sw4;
+static void closures(std::vector<Win> w) { sw4 = w; }
+static unsigned long ms() { return (unsigned long)(g_us / 1000); }
+// read switch 4 every loopMs until endMs; returns how many separate closures the sketch saw (0 -> 1 changes)
+static int countClosures(unsigned long endMs, unsigned long loopMs, unsigned long skipFrom = 0, unsigned long skipTo = 0) {
+  int n = 0, last = robot.readButton(4);
+  while (ms() < endMs) { step(loopMs * 1000ULL); if (skipTo && ms() >= skipFrom && ms() < skipTo) continue; int v = robot.readButton(4); if (v && !last) n++; last = v; }
+  return n;
+}
+int main() {
+  const bool fast = ME2110_FAST_INPUTS;
+  printf("build: ME2110_FAST_INPUTS=%d\n", (int)fast);
+  g_pinLevel = [](int p, unsigned long long us) { if (p != 27) return 1; unsigned long long t = us; for (auto &w : sw4) if (t >= w.a * 1000 && t < w.b * 1000) return 0; return 1; };   // D27 = switch 4, LOW = closed
+  step(300000);
+  robot.debounceInputs(5);
+
+  printf("switches\n");
+  unsigned long t = ms() + 100;
+  closures({{t + 12, t + 22}});                                   // one 10 ms closure, between two reads of a 30 ms loop
+  int n = countClosures(t + 300, 30);
+  ok(fast ? n == 1 : true, "10 ms closure, loop() every 30 ms, window 5: seen %d time(s)%s", n, fast ? "" : " (v1.2.0 behavior, for comparison)");
+  t = ms() + 100; closures({{t + 12, t + 15}});                   // 3 ms: bounce
+  n = countClosures(t + 300, 30);
+  ok(n == 0 || !fast, "3 ms closure is ignored as bounce: seen %d", n);
+  t = ms() + 100; closures({{t + 10, t + 11}, {t + 12, t + 13}, {t + 14, t + 15}, {t + 16, t + 200}});   // bouncing, then held
+  n = countClosures(t + 400, 1);
+  ok(n == 1, "contact bounce then held closed, loop() every 1 ms: one closure (%d)", n);
+  t = ms() + 100; closures({{t + 10, t + 200}});
+  countClosures(t + 100, 7); ok(robot.readButton(4) == 1, "held closed reads 1");
+  countClosures(t + 250, 7); ok(robot.readButton(4) == 0, "released reads 0");
+  t = ms() + 100; closures({{t + 300, t + 310}});                 // closure while the sketch is not reading this switch
+  n = countClosures(t + 900, 10, t + 50, t + 600);
+  ok(n == 0, "closure while the sketch was not reading the switch is not reported late (%d)", n);
+  t = ms() + 100; closures({{t + 30, t + 40}, {t + 130, t + 140}, {t + 230, t + 240}});
+  n = countClosures(t + 400, 45);
+  ok(fast ? n == 3 : true, "three 10 ms closures 100 ms apart, loop() every 45 ms: seen %d", n);
+  robot.debounceInputs(0);
+  t = ms() + 50; closures({{t + 10, t + 11}, {t + 12, t + 13}, {t + 14, t + 100}});
+  { int edges = 0, last = robot.readButton(4); while (ms() < t + 150) { step(100); int v = robot.readButton(4); if (v && !last) edges++; last = v; } ok(edges == 3, "debounceInputs(0): raw reads show every bounce (%d closures from 3 contacts)", edges); }
+
+  printf("ultrasonic\n");
+  g_distCm = 100; step(500000);
+  unsigned long long t0 = g_us; int d = robot.readUltrasonic(); double firstMs = (g_us - t0) / 1000.0;
+  ok(d >= 99 && d <= 100, "first read waits for the echo and returns %d cm (%.1f ms)", d, firstMs);
+  double worst = 0; int loops = 0; t0 = g_us;
+  while (g_us - t0 < 1000000) { unsigned long long a = g_us; d = robot.readUltrasonic(); double c = (g_us - a) / 1000.0; if (c > worst) worst = c; step(1000); loops++; }
+  ok(fast ? worst < 0.2 : true, "polling for 1 s: longest call %.3f ms, %d loops, reading %d cm", worst, loops, d);
+  g_distCm = 30; for (int i = 0; i < 150; i++) { d = robot.readUltrasonic(); step(1000); }
+  ok(d >= 29 && d <= 30, "target moved to 30 cm: reads %d cm within 150 ms", d);
+  g_distCm = -1; for (int i = 0; i < 200; i++) { d = robot.readUltrasonic(); step(1000); }
+  ok(d == -1, "nothing in range: reads %d within 200 ms", d);
+  g_distCm = 50; for (int i = 0; i < 200; i++) { d = robot.readUltrasonic(); step(1000); }
+  ok(d >= 49 && d <= 50, "target back at 50 cm: reads %d", d);
+  g_usPlugged = false; worst = 0; for (int i = 0; i < 300; i++) { unsigned long long a = g_us; d = robot.readUltrasonic(); double c = (g_us - a) / 1000.0; if (c > worst) worst = c; step(1000); }
+  ok(d == -1 && (fast ? worst < 0.2 : true), "sensor unplugged: reads %d, longest call %.3f ms", d, worst);
+  g_usPlugged = true; g_distCm = 80; step(1000000);
+  t0 = g_us; d = robot.readUltrasonic(); ok(d >= 79 && d <= 80, "read after a 1 s pause waits for a fresh echo: %d cm (%.1f ms)", d, (g_us - t0) / 1000.0);
+
+  printf("LIDAR\n");
+  g_lidarMm = 500; t0 = g_us; d = robot.readLIDAR();
+  ok(d == 500, "first read starts the sensor and returns %d mm (%.0f ms)", d, (g_us - t0) / 1000.0);
+  worst = 0; loops = 0; t0 = g_us; g_i2cReads = 0;
+  while (g_us - t0 < 1000000) { unsigned long long a = g_us; d = robot.readLIDAR(); double c = (g_us - a) / 1000.0; if (c > worst) worst = c; step(1000); loops++; }
+  ok(fast ? worst < 1.0 : true, "polling for 1 s: longest call %.3f ms, %d loops, %d bus checks, reading %d mm", worst, loops, g_i2cReads, d);
+  g_lidarMm = 120; for (int i = 0; i < 80; i++) { d = robot.readLIDAR(); step(1000); }
+  ok(d == 120, "target moved to 120 mm: reads %d within 80 ms", d);
+  g_lidarMm = 8190; for (int i = 0; i < 80; i++) { d = robot.readLIDAR(); step(1000); }
+  ok(d == 8190, "nothing reflected: passes 8190 through (%d)", d);
+  g_lidarPlugged = false; for (int i = 0; i < 300; i++) { d = robot.readLIDAR(); step(1000); }
+  ok(d == -1, "sensor unplugged: reads %d", d);
+  g_lidarPlugged = true; g_lidarMm = 640; for (int i = 0; i < 1500; i++) { d = robot.readLIDAR(); step(1000); }
+  ok(fast ? d == 640 : true, "sensor plugged back in: recovers without a power cycle (%d)", d);
+  step(1000000); t0 = g_us; d = robot.readLIDAR();
+  ok(d == 640, "read after a 1 s pause waits for a fresh measurement: %d mm (%.0f ms)", d, (g_us - t0) / 1000.0);
+
+  printf("competition gate with the shared tick\n");
+  robot.debounceInputs(5); robot.competitionMode(true); robot.competitionMode(true);
+  ok(robot.competitionMode(), "competition mode on, called twice");
+  printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails); return fails ? 1 : 0;
+}
