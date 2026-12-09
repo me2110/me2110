@@ -286,6 +286,10 @@ int me2110::trackCircuit()
 void me2110::competitionMode(bool enabled)
 {
     if (enabled) {
+        // Already on: leave the gate alone. Without this, a sketch that calls
+        // competitionMode(true) on every pass of loop() would restart the 20 ms
+        // filter each time, the gate would never open, and no output would ever run.
+        if (_compMode) { _tmService(); return; }
         noInterrupts();
         _compMode = true;
         // Start blocked. The gate opens once the track has read active for

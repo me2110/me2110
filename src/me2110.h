@@ -203,7 +203,8 @@ public:
     // When enabled, outputs are driven only while the track activation
     // circuit is active (20 ms filtered). Track open: motors coast, MOSFETs
     // LOW. Track closed: outputs restore to the last commanded state.
-    // Off by default.
+    // Off by default. Call it once in setup(). Calling competitionMode(true)
+    // again while it is on has no effect.
     void competitionMode(bool enabled);
     bool competitionMode();
 

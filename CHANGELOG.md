@@ -13,6 +13,9 @@
 - Serial.print() text is not logged.
 - `src/me2110_config.h`: `ME2110_SDLOG` (default 1), `ME2110_SDLOG_MS` (snapshot period, default 50), `ME2110_SDLOG_PREALLOC` (default 16 MB, about 90 minutes). `ME2110_TELEMETRY 0` also turns SD logging off.
 
+### Competition mode
+- `competitionMode(true)` has no effect when competition mode is already on. Before, each call closed the gate and restarted its 20 ms filter, so a sketch that called it on every pass of `loop()` never drove an output.
+
 ### Other
 - `ME2110_VERSION` in `me2110_config.h` replaces the hard-coded version string in the telemetry hello.
 - Snapshot and hello formatting are now shared by the USB and SD paths, so the two cannot drift apart.
