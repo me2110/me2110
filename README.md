@@ -62,7 +62,11 @@ File > Examples > me2110 in the Arduino IDE:
 
 ## Live telemetry
 
-Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` for each state or variable to see. Upload, close the Arduino IDE Serial Monitor, then press **Connect** on the Hardware tab of the Logic Sandbox's Simulation page (Chrome or Edge on a computer). Nothing is sent until the sandbox asks, so the same sketch runs unchanged on the competition track.
+Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` for each state or variable to see. Upload, close the Arduino IDE Serial Monitor, then press **Connect Teensy** on the Hardware tab of the Logic Sandbox's Analysis page (Chrome or Edge on a computer). Nothing is sent until the sandbox asks, so the same sketch runs unchanged on the competition track.
+
+## SD card logging
+
+Put a FAT32 microSD card (32 GB or less) in the Teensy 4.1's built-in slot before power-up. The library logs every session to `RUN_0001.TXT`, `RUN_0002.TXT`, and so on, with no sketch change. Move the card to a computer and press **Open SD log** on the Hardware tab of the Logic Sandbox. `robot.telemetry(true)` and `robot.watch()` add the build stamp and named variables, as they do for USB. Writes never wait on the card, so loop timing is unchanged. See `CHANGELOG.md` for details.
 
 ## Testing the library
 
@@ -70,7 +74,7 @@ Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` 
 
 ## Logic Sandbox
 
-[me2110-logic-sandbox](https://github.com/jacobsoninstruments-sketch/me2110-logic-sandbox) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
+[me2110-logic-sandbox](https://me2110.github.io/me2110-logic-sandbox/) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
 
 ## License
 

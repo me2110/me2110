@@ -1,5 +1,22 @@
 # me2110 library changelog
 
+## 1.3.0 (draft, bench test pending)
+
+### SD card logging
+- With a microSD card in the Teensy 4.1's built-in slot at power-up, the library logs the session to `RUN_0001.TXT`, `RUN_0002.TXT`, ... on the card. No sketch change is needed. No card: nothing changes.
+- The file holds the same frames telemetry sends over USB (wire protocol 1). The Logic Sandbox opens it with **Open SD log** on the Hardware tab and plots it like a USB recording.
+- Card writes never wait on the card. Frames go to a 32 KB RAM buffer, and one 512-byte sector is written per library call, only when the card reports idle. The file is preallocated as one contiguous block and never synced during a session, so the card stays in one continuous write. A full buffer drops frames and counts them, and the robot keeps running.
+- Power can be cut at any time. Data reaches the card within about 0.2 s. The reserved space is erased at open, and the next power-up trims the previous file to its data.
+- Lines starting `RS#sd` exist only on the card: the open record (mount and erase times, file name) and a line every 5 s with sector count, longest sector write, busy count, buffer overruns, buffer high-water mark and longest gap between library calls. The sandbox shows these on the Hardware tab and never plots them.
+- The card is checked once, in the first library call after power-up. `robot.sdLogging()` returns true while logging and also forces the check.
+- exFAT cards (most 64 GB and larger) are refused with a Serial message, because exFAT keeps no record of written data until a sync. Use FAT32 cards of 32 GB or less.
+- Serial.print() text is not logged.
+- `src/me2110_config.h`: `ME2110_SDLOG` (default 1), `ME2110_SDLOG_MS` (snapshot period, default 50), `ME2110_SDLOG_PREALLOC` (default 16 MB, about 90 minutes). `ME2110_TELEMETRY 0` also turns SD logging off.
+
+### Other
+- `ME2110_VERSION` in `me2110_config.h` replaces the hard-coded version string in the telemetry hello.
+- Snapshot and hello formatting are now shared by the USB and SD paths, so the two cannot drift apart.
+
 ## 1.2.0
 
 ### Telemetry for the Logic Sandbox

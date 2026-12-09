@@ -13,3 +13,4 @@ encoderCount	KEYWORD2
 encoderDir	KEYWORD2
 telemetry	KEYWORD2
 watch	KEYWORD2
+sdLogging	KEYWORD2

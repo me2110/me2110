@@ -134,6 +134,9 @@ me2110::me2110(int /*unused*/)
     for (int i = 0; i < 3; i++) { _tmSentDir[i] = 1; _tmSentSpd[i] = 0; }
     for (int i = 0; i < 5; i++) _tmSentDigi[i] = 0;
 #endif
+#if ME2110_SDLOG
+    _sdState = 1;   // look for a card during the first library call (me2110_sdlog.cpp)
+#endif
 
     // LIDAR not initialized yet; init() runs lazily on first readLIDAR() call.
     _lidarInit  = false;
@@ -339,7 +342,7 @@ void me2110::updateGate()
         _gateOpen = _gateCandidate;
         applyAllOutputs();
 #if ME2110_TELEMETRY
-        if (_tmStreaming) _tmPushISR('G', 0, _gateOpen ? 1 : 0, 0, now);   // interrupts are off here
+        if (_tmStreaming || _sdState == 2) _tmPushISR('G', 0, _gateOpen ? 1 : 0, 0, now);   // interrupts are off here
 #endif
     }
 }

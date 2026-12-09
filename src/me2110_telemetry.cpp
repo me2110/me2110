@@ -15,6 +15,8 @@
 //   - Never waits on USB: a frame that does not fit in the transmit buffer is dropped and counted.
 //   - Never reads a sensor: snapshots report the values the sketch last read.
 //   - Only the gate ISR touches the event ring from interrupt context, and it only stores an event.
+//   - The same frames go to the SD card when one is logging (me2110_sdlog.cpp). Lines starting
+//     with RS# exist only on the card and carry logger diagnostics the sandbox does not plot.
 #include "Arduino.h"
 #include "me2110.h"
 
@@ -31,12 +33,14 @@ void me2110::_tmEnable(bool on, const char *build)
 {
     _tmOn = on;
     _tmBuild = build;
+    if (_sdState == 2) _sdHelloDue = true;   // the card's hello should carry the build stamp
     if (!on) _tmStreaming = false;
     _tmLastCall = millis();
 }
 
 void me2110::_tmWatch(const char *name, const volatile void *addr, uint8_t size, char tag)
 {
+    if (_sdState == 2) _sdHelloDue = true;   // the card's hello should list this watch
     // Registering the same name again updates it instead of adding a second entry.
     for (uint8_t i = 0; i < _tmWN; i++) {
         if (strcmp(_tmW[i].name, name) == 0) { _tmW[i].addr = addr; _tmW[i].size = size; _tmW[i].tag = tag; return; }
@@ -91,16 +95,24 @@ bool me2110::_tmSend(const char *buf, int len)
     return true;
 }
 
-void me2110::_tmHello()
+// f must hold FRAME_MAX bytes. Returns the frame length, newline included.
+int me2110::_tmFormatHello(char *f)
 {
-    char f[FRAME_MAX]; int n = 0;
-    n += snprintf(f + n, FRAME_MAX - n, "%cH 1 me2110=1.2.0 built=%s w=", RS, _tmBuild);
+    int n = 0;
+    n += snprintf(f + n, FRAME_MAX - n, "%cH 1 me2110=" ME2110_VERSION " built=%s w=", RS, _tmBuild);
     for (uint8_t i = 0; i < _tmWN && n < FRAME_MAX - 40; i++) {
         if (i) f[n++] = ',';
         n += putName(f + n, FRAME_MAX - n, _tmW[i].name);
         n += snprintf(f + n, FRAME_MAX - n, ":%c", _tmW[i].tag);
     }
     f[n++] = '\n';
+    return n;
+}
+
+void me2110::_tmHello()
+{
+    char f[FRAME_MAX];
+    const int n = _tmFormatHello(f);
     _tmSend(f, n);
 }
 
@@ -108,7 +120,7 @@ void me2110::_tmHello()
 void me2110::_tmPushISR(uint8_t kind, uint8_t idx, double a, double b, unsigned long t)
 {
     uint8_t next = (uint8_t)((_tmHead + 1) % TM_RING);
-    if (next == _tmTail) { _tmDropped++; return; }   // ring full: drop, report in the next snapshot
+    if (next == _tmTail) { _tmDropped++; _sdDropped++; return; }   // ring full: drop, report in the next snapshot
     volatile TmEvent &e = _tmRingBuf[_tmHead];
     e.t = t; e.kind = kind; e.idx = idx; e.a = a; e.b = b;
     _tmHead = next;
@@ -145,12 +157,15 @@ void me2110::_tmCommand()
             if (ms < 20) ms = 20;
             if (ms > 1000) ms = 1000;
             _tmPeriod = (unsigned long)ms;
-            if (!_tmStreaming) {
+            if (!_tmStreaming && _sdState != 2) {
                 // Start from the current values so the first frames are not a burst of old changes.
+                // While the card is logging, change tracking is already running and stays as is.
                 for (uint8_t i = 0; i < _tmWN; i++) _tmW[i].last = _tmRead(i);
                 for (int m = 1; m <= 2; m++) { _tmSentDir[m] = _reqMotDir[m]; _tmSentSpd[m] = _reqMotSpd[m]; }
                 for (int d = 1; d <= 4; d++) _tmSentDigi[d] = _reqDigi[d];
                 noInterrupts(); _tmTail = _tmHead; interrupts();
+            }
+            if (!_tmStreaming) {
                 _tmDropped = 0;
                 _tmStreaming = true;
                 _tmLastSnap = millis() - _tmPeriod;   // snapshot on the next library call
@@ -190,13 +205,17 @@ void me2110::_tmFlushEvents()
             default: continue;
         }
         f[n++] = '\n';
-        _tmSend(f, n);
+        if (_tmStreaming) _tmSend(f, n);
+#if ME2110_SDLOG
+        if (_sdState == 2) _sdPut(f, n);
+#endif
     }
 }
 
-void me2110::_tmSnapshot(unsigned long now)
+// f must hold FRAME_MAX bytes. dropped is the d= count for the destination. Returns the length.
+int me2110::_tmFormatSnapshot(char *f, unsigned long now, unsigned long dropped)
 {
-    char f[FRAME_MAX]; int n = 0;
+    int n = 0;
     const int trackRaw = digitalRead(_trackIn) == LOW ? 1 : 0;   // shorted = closed; a pin read, not a sensor
     noInterrupts();
     const bool gate = _gateOpen, comp = _compMode;
@@ -218,8 +237,8 @@ void me2110::_tmSnapshot(unsigned long now)
         if (i) f[n++] = ',';
         n += putNum(f + n, FRAME_MAX - n, _tmW[i].last, _tmW[i].tag);
     }
-    n += snprintf(f + n, FRAME_MAX - n, " a=%lu d=%lu\n", _tmGap, _tmDropped);
-    if (_tmSend(f, n)) _tmDropped = 0;
+    n += snprintf(f + n, FRAME_MAX - n, " a=%lu d=%lu\n", _tmGap, dropped);
+    return n;
 }
 
 void me2110::_tmServiceSlow()
@@ -228,10 +247,13 @@ void me2110::_tmServiceSlow()
     _tmGap = now - _tmLastCall;   // ms since the previous library call
     _tmLastCall = now;
 
-    // Listen for the sandbox at most every 20 ms, whether or not streaming.
-    if (now - _tmLastListen >= LISTEN_MS) { _tmLastListen = now; _tmListen(); }
-    if (!_tmStreaming) return;
-    if (!Serial.dtr()) { _tmStreaming = false; return; }   // sandbox closed the port or USB unplugged
+#if ME2110_SDLOG
+    if (_sdState == 1) _sdProbe();   // first library call after power-up: look for a card
+#endif
+    // With telemetry on, listen for the sandbox at most every 20 ms, whether or not streaming.
+    if (_tmOn && now - _tmLastListen >= LISTEN_MS) { _tmLastListen = now; _tmListen(); }
+    if (_tmStreaming && !Serial.dtr()) _tmStreaming = false;   // sandbox closed the port or USB unplugged
+    if (!_tmStreaming && _sdState != 2) return;
 
     // Watched variables: an event on every change, timed by this library call.
     noInterrupts();
@@ -252,7 +274,15 @@ void me2110::_tmServiceSlow()
     interrupts();
 
     _tmFlushEvents();
-    if (now - _tmLastSnap >= _tmPeriod) { _tmLastSnap = now; _tmSnapshot(now); }
+    if (_tmStreaming && now - _tmLastSnap >= _tmPeriod) {
+        _tmLastSnap = now;
+        char f[FRAME_MAX];
+        const int n = _tmFormatSnapshot(f, now, _tmDropped);
+        if (_tmSend(f, n)) _tmDropped = 0;
+    }
+#if ME2110_SDLOG
+    if (_sdState == 2) _sdService(now);
+#endif
 }
 
 #else   // ME2110_TELEMETRY == 0: keep the class complete so the library still links

@@ -1,8 +1,10 @@
 // me2110 telemetry example: a bumper-stop drive that the Logic Sandbox can watch live over USB.
 //
 // 1. Upload this sketch, then close the Arduino IDE Serial Monitor.
-// 2. Open the Logic Sandbox in Chrome or Edge, go to Simulation > Hardware, and press Connect.
+// 2. Open the Logic Sandbox in Chrome or Edge, go to Analysis > Hardware, and press Connect Teensy.
 // 3. Close the track circuit. The board, the timeline and the STATE readout follow the robot.
+// With a microSD card in the Teensy's slot, the same data is also saved to RUN_nnnn.TXT on the card
+// (library v1.3.0). Open it with Open SD log on the same Hardware tab.
 #include <me2110.h>
 
 me2110 robot;

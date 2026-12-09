@@ -141,6 +141,24 @@
 //   calls (moveMotor, readButton, ...), which every ME2110 sketch makes on each pass of loop().
 //   Close the Arduino IDE Serial Monitor while the sandbox is connected: only one program can
 //   hold the port. Serial.print() text still appears in the sandbox console.
+//
+// SD logging (v1.3.0):
+//   With a microSD card in the Teensy 4.1's built-in slot at power-up, the library logs the
+//   whole session to RUN_0001.TXT, RUN_0002.TXT, ... on the card: the same frames telemetry
+//   sends over USB, so the Logic Sandbox opens the file like a USB recording. No sketch change
+//   is needed. robot.telemetry(true) adds the sketch build stamp and robot.watch() adds
+//   variables, exactly as for USB.
+//
+//   - The card is checked once, during the first library call after power-up. Any library
+//     call in setup() (robot.competitionMode(true), for example) puts that check in setup().
+//   - Card writes never wait on the card. Frames go to a 32 KB RAM buffer, and one 512-byte
+//     sector is written per library call, only when the card is idle. If the buffer fills,
+//     frames are dropped and counted, and the robot keeps running.
+//   - Cutting power is safe. Data reaches the card within about 0.2 s of being logged.
+//   - Serial.print() text is not logged. Use robot.watch() for anything the log must show.
+//   - robot.sdLogging() returns true while logging, for an indicator LED or a Serial message.
+//   - Use a FAT32-formatted card of 32 GB or less, of the type the course specifies. exFAT
+//     cards (most 64 GB and larger) are refused with a Serial message.
 // ----------------------------------------------------------------------------
 
 class me2110
@@ -243,6 +261,10 @@ public:
     template <typename T> void watch(const char *, T &) {}
 #endif
 
+    // SD LOGGING (optional; see the notes above the class)
+    //   true while this session is being logged to the card in the built-in slot.
+    bool sdLogging();
+
 private:
     // Motor driver pins (ENx are PWM, INx are digital direction)
     int _m1EN, _m1IN1, _m1IN2;
@@ -325,9 +347,10 @@ private:
     int _readButtonImpl(int pin);
 
     // ---- telemetry state (me2110_telemetry.cpp)
-    // _tmService() runs at the end of every library call. With telemetry off it is one boolean test.
+    // _tmService() runs at the end of every library call. With telemetry off and no card it is
+    // one test.
 #if ME2110_TELEMETRY
-    inline void _tmService() { if (_tmOn) _tmServiceSlow(); }
+    inline void _tmService() { if (_tmOn || _sdState) _tmServiceSlow(); }
 #else
     inline void _tmService() {}
 #endif
@@ -337,7 +360,8 @@ private:
     void _tmListen();
     void _tmCommand();
     void _tmHello();
-    void _tmSnapshot(unsigned long now);
+    int  _tmFormatHello(char *f);
+    int  _tmFormatSnapshot(char *f, unsigned long now, unsigned long dropped);
     void _tmFlushEvents();
     void _tmPushISR(uint8_t kind, uint8_t idx, double a, double b, unsigned long t);
     bool _tmSend(const char *buf, int len);
@@ -367,6 +391,15 @@ private:
     unsigned long _tmUsT = 0, _tmLidarT = 0;
     // last commanded outputs sent, to detect changes
     int _tmSentDir[3], _tmSentSpd[3], _tmSentDigi[5];
+
+    // ---- SD logging state (me2110_sdlog.cpp). File and buffer objects live in that file.
+    void _sdProbe();
+    void _sdService(unsigned long now);
+    bool _sdPut(const char *buf, int len);
+    uint8_t _sdState = 0;             // 0 off or no card, 1 card not checked yet, 2 logging
+    bool _sdHelloDue = false;         // watch list or build stamp changed: write a new hello
+    unsigned long _sdLastSnap = 0;
+    unsigned long _sdDropped = 0;     // frames or events lost since the last snapshot on the card
 };
 
 #endif // ME2110_H
