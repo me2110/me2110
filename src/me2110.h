@@ -122,8 +122,8 @@
 //     is still reported: the next call returns 1 once. This applies only while
 //     the sketch is polling that input (its last read was within 200 ms), so a
 //     bump that happened while the sketch was not looking is never reported late.
-//   - A closure shorter than the window is treated as bounce and ignored. To
-//     count a 10 ms closure, use a window of 5.
+//   - A closure shorter than the window is treated as bounce and ignored.
+//     With a window of 15, a closure must last 16 ms or longer to count.
 //   - With debounceInputs(0), the default, readButton() returns the pin as it
 //     reads at that instant, bounce included.
 //   - Uses the same IntervalTimer as competition mode. If no timer is free,

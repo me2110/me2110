@@ -66,7 +66,7 @@ Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` 
 
 ## Inputs and loop speed
 
-Since v1.3.0 no input call holds up `loop()`. `readUltrasonic()` and `readLIDAR()` return the latest finished measurement (a new one about every 60 ms and 33 ms). With `robot.debounceInputs(5)` in `setup()`, the switches are filtered once per millisecond in a timer, and a press that comes and goes between two `readButton()` calls is still reported once. See `CHANGELOG.md` for the rules.
+Since v1.3.0 no input call holds up `loop()`. `readUltrasonic()` and `readLIDAR()` return the latest finished measurement (a new one about every 60 ms and 33 ms). With `robot.debounceInputs(15)` in `setup()`, the switches are filtered once per millisecond in a timer, and a press that comes and goes between two `readButton()` calls is still reported once. See `CHANGELOG.md` for the rules.
 
 ## SD card logging
 

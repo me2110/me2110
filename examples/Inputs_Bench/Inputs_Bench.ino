@@ -3,7 +3,7 @@
 // the ultrasonic reading and the LIDAR reading.
 //
 // Settings to change between tests:
-const int DEBOUNCE_MS  = 5;     // 0 = raw reads (bounce shows as extra presses)
+const int DEBOUNCE_MS  = 15;    // 0 = raw reads (bounce shows as extra presses)
 const int SLOW_LOOP_MS = 0;     // 100 = a slow loop(), to show that short presses are still counted
 const bool READ_ULTRASONIC = true;
 const bool READ_LIDAR      = true;

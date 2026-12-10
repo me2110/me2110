@@ -16,7 +16,7 @@
 ### Inputs that do not hold up loop()
 - **Switches are sampled in a timer.** With `debounceInputs(ms)` set, the library reads every switch input once per millisecond in the same IntervalTimer competition mode uses, and accepts a new state after it has held for more than `ms`. The filter no longer depends on how fast `loop()` runs. Before, the filter ran inside `readButton()`, so a loop slower than the window turned it off without notice.
 - **Short closures are not lost.** A closure that is accepted and then ends between two `readButton()` calls is reported once on the next call, while the sketch is polling that input (its last read was within 200 ms). A closure from a time when the sketch was not reading the input is never reported late.
-- A closure shorter than the window is still ignored as bounce. To count a 10 ms closure, use a window of 5. The window is limited to 1000 ms.
+- A closure shorter than the window is still ignored as bounce. With the course's usual window of 15, a closure must last 16 ms or longer to count. The window is limited to 1000 ms.
 - `debounceInputs(0)`, the default, is unchanged: `readButton()` returns the pin as it reads at that instant.
 - **`readUltrasonic()` does not wait for the echo.** A pin interrupt times the echo. While the sketch keeps calling, the sensor is pinged about every 60 ms and the call returns the latest finished measurement in microseconds. Before, each call waited up to 30 ms.
 - **`readLIDAR()` does not wait for the sensor.** The VL53L0X runs in continuous mode, about one measurement every 33 ms, and the call returns the latest one. It checks the sensor for a new measurement at most every 5 ms. Before, each call waited about 33 ms.

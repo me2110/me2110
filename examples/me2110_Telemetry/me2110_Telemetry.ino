@@ -24,7 +24,7 @@ void enter(DriveState next) {
 void setup() {
   Serial.begin(9600);
   robot.competitionMode(true);       // outputs run only while the track is closed
-  robot.debounceInputs(10);          // a switch must hold steady 10 ms to count
+  robot.debounceInputs(15);          // a switch must hold steady 15 ms to count
   robot.telemetry(true);             // let the Logic Sandbox stream this robot
   robot.watch("driveState", driveState);
   robot.watch("bumps", bumps);
