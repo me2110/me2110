@@ -78,7 +78,7 @@ Put a FAT32 microSD card (32 GB or less) in the Teensy 4.1's built-in slot befor
 
 ## Logic Sandbox
 
-[me2110-logic-sandbox](https://me2110.github.io/me2110-logic-sandbox/) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
+[me2110-logic-sandbox](https://me2110.martinjacobson.com/me2110-logic-sandbox/) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
 
 ## License
 
