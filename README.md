@@ -44,7 +44,9 @@ void loop() {
 | `competitionMode(on)` | | Safety gate: outputs run only while the track is closed |
 | `readPOT()` | 0 to 1023 | Potentiometer |
 | `readUltrasonic()` | cm, or -1 | Ultrasonic distance. -1 means no echo |
+| `ultrasonicReady()` | true or false | True once for each new ultrasonic measurement, a missed echo included |
 | `readLIDAR()` | mm, or -1 | VL53L0X distance. -1 means no reading |
+| `lidarReady()` | true or false | True once for each new LIDAR measurement, a failed one included |
 | `doEncoder()` | | Call from the D2 and D3 interrupt handler |
 | `encoderCount()`, `encoderDir()` | | Encoder position and last direction |
 | `telemetry(on)` | | Let the Logic Sandbox show the running robot over USB |
@@ -69,6 +71,17 @@ Add `robot.telemetry(true);` to `setup()`, and `robot.watch("name", variable);` 
 ## Inputs and loop speed
 
 Since v1.3.0 no input call holds up `loop()`. `readUltrasonic()` and `readLIDAR()` return the latest finished measurement (a new one about every 60 ms and 33 ms). With `robot.debounceInputs(15)` in `setup()`, the switches are filtered once per millisecond in a timer, and a press that comes and goes between two `readButton()` calls is still reported once. See `CHANGELOG.md` for the rules.
+
+`loop()` passes many times between measurements, so most reads repeat the last value. To average readings or count missed echoes, act once per measurement:
+
+```cpp
+if (robot.ultrasonicReady()) {
+  int d = robot.readUltrasonic();   // a new measurement, or -1 for a missed echo
+  // add d to the average, or count the miss
+}
+```
+
+`lidarReady()` does the same for the LIDAR. A sketch that only compares the latest distance with a threshold does not need the check.
 
 ## SD card logging
 

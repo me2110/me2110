@@ -81,6 +81,7 @@ static constexpr uint32_t      US_MAX_ECHO_US   = 30000;
 // long without one before the sensor counts as lost, and how often a lost
 // sensor is started again.
 static constexpr unsigned long LIDAR_POLL_MS    = 5;
+static constexpr unsigned long LIDAR_CYCLE_MS   = 33;     // one miss counted this often while the sensor is not answering
 static constexpr unsigned long LIDAR_LOST_MS    = 200;
 static constexpr unsigned long LIDAR_RETRY_MS   = 1000;
 
@@ -627,6 +628,9 @@ int me2110::encoderDir()   { _tmService(); return _encDir; }
 // the first call after a pause of more than 200 ms, pings and waits for the
 // echo (up to 30 ms), so a sketch that reads the sensor once gets a current
 // value. ECHO has a pull-down, so an unplugged sensor reads -1 instead of noise.
+//
+// ultrasonicReady() runs the same step and returns true once for each finished
+// measurement, a missed echo (-1) included. It keeps the sensor going by itself.
 // ----------------------------------------------------------------------------
 
 // Pin interrupt on ECHO (both edges): time the high pulse.
@@ -654,13 +658,20 @@ void me2110::usCollect()
     noInterrupts();
     const bool got = _usNew; const uint32_t width = _usWidthUs; _usNew = false;
     interrupts();
-    if (!got) return;
+    if (!got || !_usPending) return;   // not waiting for one: this ping was already counted as a miss
     _usPending = false;
     _usLast    = (width > US_MAX_ECHO_US) ? -1 : int((width * 0.0343f) / 2.0f);
     _usDoneMs  = millis();
+    _usFresh   = true;
 }
 
-int me2110::readUltrasonic()
+void me2110::usMiss()
+{
+    _usPending = false; _usLast = -1; _usDoneMs = millis(); _usFresh = true;
+}
+
+// One step of the ultrasonic sensor, shared by readUltrasonic() and ultrasonicReady().
+void me2110::usService()
 {
     if (!FAST_INPUTS) {
         // v1.2.0 behavior: ping and wait for the echo.
@@ -687,11 +698,11 @@ int me2110::readUltrasonic()
             const uint32_t t0 = micros();
             while (!_usNew && (micros() - t0) < US_MAX_ECHO_US + 2000UL) { }
             if (_usNew) usCollect();
-            else { _usLast = -1; _usDoneMs = millis(); }   // no echo; a late one reads over the limit and is dropped
+            else usMiss();                          // no echo; a late one is dropped
         } else {
             usCollect();
             if (now - _usTrigMs >= US_CYCLE_MS) {
-                if (_usPending) { _usLast = -1; _usDoneMs = now; }   // the last ping never came back
+                if (_usPending) usMiss();           // the last ping never came back
                 usPing();
             }
         }
@@ -700,7 +711,17 @@ int me2110::readUltrasonic()
     _tmUs = _usLast; _tmUsT = _usDoneMs;
 #endif
     _tmService();
-    return _usLast;
+}
+
+int me2110::readUltrasonic() { usService(); return _usLast; }
+
+bool me2110::ultrasonicReady()
+{
+    if (!FAST_INPUTS) return true;   // every readUltrasonic() call makes its own measurement
+    usService();
+    const bool fresh = _usFresh;
+    _usFresh = false;
+    return fresh;
 }
 
 // ----------------------------------------------------------------------------
@@ -717,11 +738,17 @@ int me2110::readUltrasonic()
 // a current value. A sensor that fails to start, or stops answering for
 // 200 ms, reads -1 and is started again once per second.
 //
+// lidarReady() runs the same step and returns true once for each finished
+// measurement. While the sensor is not answering, each 33 ms without one counts
+// as a failed measurement (-1), so a sketch can count misses the same way as
+// with the ultrasonic sensor.
+//
 // Wiring: VL53L0X SDA -> Teensy 4.1 A4, SCL -> A5 (default Wire bus),
 // VIN -> 3.3V or 5V (carriers vary; check the breakout's regulator), GND.
 // ----------------------------------------------------------------------------
 void me2110::lidarStore(unsigned int mm)
 {
+    _lidarFresh = true; _lidarFreshMs = millis();
     if (_vl53l0x.timeoutOccurred() || _vl53l0x.last_status != 0 || mm == 65535) {
         // The sensor did not answer: report -1 and start it again later.
         _lidarLast = -1; _lidarReady = false; _lidarInitMs = millis();
@@ -731,7 +758,8 @@ void me2110::lidarStore(unsigned int mm)
     _lidarGoodMs = millis();
 }
 
-int me2110::readLIDAR()
+// One step of the LIDAR, shared by readLIDAR() and lidarReady().
+void me2110::lidarService()
 {
     if (!FAST_INPUTS) {
         // v1.2.0 behavior: one single-shot measurement per call.
@@ -777,11 +805,23 @@ int me2110::readLIDAR()
                 else if (ready) lidarStore(_vl53l0x.readRangeContinuousMillimeters());
                 else if (now - _lidarGoodMs > LIDAR_LOST_MS) lidarStore(65535);        // stopped measuring
             }
+        } else if (!polling || now - _lidarFreshMs >= LIDAR_CYCLE_MS) {
+            _lidarFresh = true; _lidarFreshMs = now;                                   // no sensor: one more miss
         }
     }
 #if ME2110_TELEMETRY
     _tmLidar = _lidarLast; _tmLidarT = (_lidarLast < 0) ? millis() : _lidarGoodMs;   // when this value was measured
 #endif
     _tmService();
-    return _lidarLast;
+}
+
+int me2110::readLIDAR() { lidarService(); return _lidarLast; }
+
+bool me2110::lidarReady()
+{
+    if (!FAST_INPUTS) return true;   // every readLIDAR() call makes its own measurement
+    lidarService();
+    const bool fresh = _lidarFresh;
+    _lidarFresh = false;
+    return fresh;
 }

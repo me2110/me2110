@@ -8,6 +8,8 @@ competitionMode	KEYWORD2
 readPOT	KEYWORD2
 readUltrasonic	KEYWORD2
 readLIDAR	KEYWORD2
+ultrasonicReady	KEYWORD2
+lidarReady	KEYWORD2
 doEncoder	KEYWORD2
 encoderCount	KEYWORD2
 encoderDir	KEYWORD2

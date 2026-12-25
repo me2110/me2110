@@ -83,6 +83,33 @@ int main() {
   step(1000000); t0 = g_us; d = robot.readLIDAR();
   ok(d == 640, "read after a 1 s pause waits for a fresh measurement: %d mm (%.0f ms)", d, (g_us - t0) / 1000.0);
 
+  printf("new-reading checks\n");
+  if (fast) {
+    int n = 0, copies = 0, misses = 0; double slowest = 0;
+    // run for a time with loop() every 1 ms; returns how many times the check was true
+    auto usRun = [&](unsigned long forMs) { n = misses = 0; slowest = 0; unsigned long end = ms() + forMs;
+      while (ms() < end) { unsigned long long a = g_us; bool r = robot.ultrasonicReady(); double c = (g_us - a) / 1000.0; if (c > slowest) slowest = c; if (r) { n++; if (robot.readUltrasonic() < 0) misses++; } step(1000); } return n; };
+    auto liRun = [&](unsigned long forMs) { n = misses = 0; slowest = 0; unsigned long end = ms() + forMs;
+      while (ms() < end) { unsigned long long a = g_us; bool r = robot.lidarReady(); double c = (g_us - a) / 1000.0; if (c > slowest) slowest = c; if (r) { n++; if (robot.readLIDAR() < 0) misses++; } step(1000); } return n; };
+    g_usPlugged = true; g_distCm = 80; step(1000000);
+    ok(robot.ultrasonicReady() && abs(robot.readUltrasonic() - 80) <= 1, "first check after a pause waits for a measurement and is true");
+    ok(!robot.ultrasonicReady(), "checked again at once: false");
+    usRun(6000); ok(n >= 95 && n <= 101 && misses == 0 && slowest < 0.2, "the check alone keeps the sensor going: %d new readings in 6 s, slowest check %.3f ms", n, slowest);
+    { int seen = 0, d1 = 0, last = 0; for (int i = 0; i < 6000; i++) { g_distCm = 50 + (ms() / 60) % 100; d1 = robot.readUltrasonic(); if (robot.ultrasonicReady()) { if (seen && d1 == last) copies++; last = d1; seen++; } step(1000); }
+      ok(seen >= 95 && seen <= 101 && copies == 0, "read first, then check: %d new readings in 6 s, %d copies", seen, copies); }
+    g_distCm = -1; usRun(200); usRun(6000); ok(misses == n && n >= 95 && n <= 101, "nothing in range: each missed echo counts once (%d in 6 s)", misses);
+    step(1000000); n = 0; for (int i = 0; i < 50; i++) { if (robot.ultrasonicReady()) n++; step(1000); } ok(n == 1, "missed echo on the first ping after a pause counts once, not again when the late echo ends (%d)", n);
+    g_usPlugged = false; usRun(200); usRun(6000); ok(misses == n && n >= 95 && n <= 101, "unplugged: misses arrive at the measurement rate (%d in 6 s)", misses);
+    g_usPlugged = true; g_distCm = 80; usRun(200);
+    n = 0; for (int i = 0; i < 10; i++) { step(300000); if (robot.ultrasonicReady()) n++; } ok(n == 10, "loop() every 300 ms: every check has a new reading (%d of 10)", n);
+    g_lidarPlugged = true; g_lidarMm = 500; step(1000000); ok(robot.lidarReady(), "LIDAR: first check after a pause waits for a measurement and is true"); ok(!robot.lidarReady(), "LIDAR: checked again at once: false");
+    liRun(3300); ok(n >= 95 && n <= 101 && misses == 0 && slowest < 1.0, "LIDAR: the check alone keeps the sensor going: %d new readings in 3.3 s, slowest check %.3f ms", n, slowest);
+    g_lidarPlugged = false; liRun(100); liRun(3300); ok(misses == n && n >= 90 && n <= 101, "LIDAR unplugged: misses arrive at the measurement rate (%d in 3.3 s)", misses);
+    g_lidarPlugged = true; liRun(1500); liRun(330); ok(n >= 9 && misses == 0, "LIDAR plugged back in: new readings resume (%d in 330 ms)", n);
+  } else {
+    ok(robot.ultrasonicReady() && robot.ultrasonicReady() && robot.lidarReady() && robot.lidarReady(), "v1.2.0 behavior: always true, because each read makes its own measurement");
+  }
+
   printf("competition gate with the shared tick\n");
   robot.debounceInputs(5); robot.competitionMode(true); robot.competitionMode(true);
   ok(robot.competitionMode(), "competition mode on, called twice");
