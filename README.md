@@ -2,7 +2,7 @@
 
 Arduino library for the ME2110 Teensy 4.1 driver board at Georgia Tech. One object, `me2110 robot;`, drives both motors and all four MOSFET outputs and reads every sensor and switch on the board.
 
-Current version: **1.2.0**. See [CHANGELOG.md](CHANGELOG.md).
+Current version: **1.3.0**, a draft until its hardware bench test passes. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install
 
@@ -23,7 +23,7 @@ me2110 robot;
 
 void setup() {
   robot.competitionMode(true);   // outputs run only while the track circuit is closed
-  robot.debounceInputs(10);      // a switch must hold steady 10 ms to count
+  robot.debounceInputs(15);      // a switch must hold steady 15 ms to count
 }
 
 void loop() {
@@ -49,6 +49,7 @@ void loop() {
 | `encoderCount()`, `encoderDir()` | | Encoder position and last direction |
 | `telemetry(on)` | | Let the Logic Sandbox show the running robot over USB |
 | `watch("name", variable)` | | Show a global number, bool or enum in the sandbox, up to 16 |
+| `sdLogging()` | true or false | True while a session is being logged to the SD card |
 
 The comments in [src/me2110.h](src/me2110.h) give the pin map and the full behavior of every function.
 
@@ -59,6 +60,7 @@ File > Examples > me2110 in the Arduino IDE:
 - **ME2110_Actuator_and_Inputs**, **ME2110_Encoder_Test**, **ME2110_LIDAR_Test**, **ME2110_Potentiometer_Test**, **ME2110_Ultrasonic_Test**: kit checks, one per part of the board
 - **me2110_BenchTest**: every library function, run one at a time from the Serial Monitor
 - **me2110_Telemetry**: a bumper-stop drive set up for live viewing in the Logic Sandbox
+- **Inputs_Bench**, **SD_Pulse_Count**: v1.3.0 bench test sketches for the switches, range sensors and SD card logging
 
 ## Live telemetry
 
@@ -74,11 +76,11 @@ Put a FAT32 microSD card (32 GB or less) in the Teensy 4.1's built-in slot befor
 
 ## Testing the library
 
-[extras/test-protocol](extras/test-protocol) holds the bench procedure that proves out a release on real hardware, together with the State Builder diagram and generated sketch it uses.
+The [bench test runner](https://me2110.martinjacobson.com/me2110-bench/) holds the procedure that proves out a release on real hardware, v1.3.0 included. It prompts each step, checks most results over USB and records them. [extras/test-protocol](extras/test-protocol) keeps the earlier v1.1.0 procedure for reference.
 
 ## Logic Sandbox
 
-[me2110-logic-sandbox](https://me2110.martinjacobson.com/me2110-logic-sandbox/) runs sketches that use this library in a web browser, with a model of the v1.1.0 behavior. It checks code logic before anything is wired.
+[me2110-logic-sandbox](https://me2110.martinjacobson.com/me2110-logic-sandbox/) runs sketches that use this library in a web browser, with a model of the v1.3.0 behavior. It checks code logic before anything is wired.
 
 ## License
 
