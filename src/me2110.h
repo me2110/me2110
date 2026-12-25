@@ -138,6 +138,24 @@
 //   measurement (up to 30 ms ultrasonic, about 35 ms LIDAR), so a sketch that
 //   reads a sensor once still gets a current value.
 //
+//   loop() runs many times between measurements, so most reads repeat the last
+//   value. A sketch that averages readings or counts missed echoes must act
+//   once per measurement. ultrasonicReady() and lidarReady() return true once
+//   for each new one:
+//
+//     if (robot.ultrasonicReady()) {
+//       int d = robot.readUltrasonic();   // a new measurement, or -1 for a miss
+//       ...                               // add to the average, count misses
+//     }
+//
+//   - A missed echo or failed measurement (-1) also counts as new, once.
+//     Misses arrive about every 60 ms ultrasonic and 33 ms LIDAR while the
+//     sensor is unplugged.
+//   - The check keeps the sensor measuring by itself, and follows the same
+//     200 ms rule as the read functions.
+//   - Check each sensor in one place per pass of loop(). A second check in the
+//     same pass returns false. Reads do not affect the check.
+//
 // LIDAR (VL53L0X time-of-flight, I2C):
 //   robot.readLIDAR() returns distance in millimeters (single-shot).
 //   On the first call the sensor is auto-initialized on the default Wire
@@ -196,13 +214,17 @@ public:
     // ULTRASONIC SENSOR (RCWL-1601)
     // Returns distance in centimeters from a single trigger/echo cycle.
     // Returns -1 if the echo times out (no target within range).
+    //   ultrasonicReady(): true once for each new measurement, a miss (-1) included.
     int  readUltrasonic();
+    bool ultrasonicReady();
 
     // TIME-OF-FLIGHT LIDAR (VL53L0X over I2C, default Wire bus)
     // Returns distance in millimeters from a single-shot measurement.
     // On first call the sensor is initialized automatically. Returns -1
     // if initialization fails or the read times out.
+    //   lidarReady(): true once for each new measurement, a failed one (-1) included.
     int  readLIDAR();
+    bool lidarReady();
 
     // DIGITAL INPUTS
     int  readButton(int pin);
@@ -342,9 +364,12 @@ private:
     bool _usAttached = false, _usEver = false, _usPending = false;
     unsigned long _usTrigMs = 0, _usLastCall = 0, _usDoneMs = 0;
     int _usLast = -1;
+    bool _usFresh = false;            // a measurement ultrasonicReady() has not reported yet
     void echoEdge();
     void usPing();
     void usCollect();
+    void usMiss();
+    void usService();
     friend void me2110_echoISR();
 
     // LIDAR (VL53L0X) lazy-init state. Sensor instance lives in me2110.cpp
@@ -354,7 +379,10 @@ private:
     bool _lidarEver = false;
     unsigned long _lidarLastCall = 0, _lidarInitMs = 0, _lidarPollMs = 0, _lidarGoodMs = 0;
     int _lidarLast = -1;
+    bool _lidarFresh = false;         // a measurement lidarReady() has not reported yet
+    unsigned long _lidarFreshMs = 0;
     void lidarStore(unsigned int mm);
+    void lidarService();
 
     // Competition mode state. _gateOpen == true means outputs pass through.
     // Shared with the IntervalTimer ISR, so volatile.
