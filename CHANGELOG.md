@@ -32,7 +32,7 @@
 - `competitionMode(true)` has no effect when competition mode is already on. Before, each call closed the gate and restarted its 20 ms filter, so a sketch that called it on every pass of `loop()` never drove an output.
 
 ### Telemetry and logging safeguards
-- A library call made inside an interrupt handler no longer runs the telemetry and SD logging service on top of itself. The call still does its work, and the next library call reports the change.
+- Telemetry and SD logging never run inside an interrupt handler or IntervalTimer callback, the first check for a card included, so a slow card cannot hold up the competition gate from there. A library call made in one still does its work, and the next library call from `loop()` reports the output change. A sketch that calls the library only from interrupts is not logged.
 - A watched number (`robot.watch()`) is reported at most every 20 ms, and its latest value always follows. Before, a number that changed on every pass of `loop()` could fill the SD log in about a minute. Enums and bools are still reported on every change, so use an enum for a state variable: an `int` state that lasts less than 20 ms may not appear.
 
 ### Other

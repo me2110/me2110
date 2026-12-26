@@ -242,13 +242,27 @@ int me2110::_tmFormatSnapshot(char *f, unsigned long now, unsigned long dropped)
     return n;
 }
 
-// A library call inside a student's interrupt handler can land while loop() is in the middle of
-// this service. The frame buffers, the event ring's tail and the card cannot be shared, so that
-// call skips the service. Output changes it made are reported by the next library call. An
-// interrupt handler finishes before loop() resumes, so a plain flag is enough.
+// True inside an interrupt handler, an IntervalTimer callback included. The processor's IPSR
+// register holds the number of the running interrupt, and 0 in setup() and loop().
+static inline bool inInterrupt()
+{
+#if defined(__arm__)
+    uint32_t n;
+    __asm__ volatile("mrs %0, ipsr" : "=r" (n));
+    return n != 0;
+#else
+    return hosttest_inInterrupt();   // extras/hosttest
+#endif
+}
+
+// USB and card work runs only on library calls from setup() and loop(). A slow card in an interrupt
+// handler would hold up the competition gate, and the handler may have landed in the middle of this
+// service. A library call from an interrupt still does its own work, and the next call from loop()
+// reports the output change. _tmBusy covers a library call from code that runs while the service
+// waits on USB or the card, such as serialEvent().
 void me2110::_tmServiceSlow()
 {
-    if (_tmBusy) return;
+    if (inInterrupt() || _tmBusy) return;
     _tmBusy = true;
     __asm__ volatile("" ::: "memory");   // keep the compiler from moving work outside the flag
     _tmServiceRun(millis());

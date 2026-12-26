@@ -33,6 +33,7 @@ void digitalWrite(int p,int v){ if (p == 34) { if (trigLevel && !v && g_usPlugge
 void pinMode(int,int){} int analogRead(int){return 512;} void analogWrite(int,int){}
 unsigned long pulseIn(int,int,unsigned long timeout){ // blocking model for the legacy build
   unsigned long long t0 = g_us; while (!g_echo && g_us - t0 < timeout) step(10); if (!g_echo) return 0; unsigned long long r = g_us; while (g_echo && g_us - r < timeout) step(10); return g_echo ? 0 : (unsigned long)(g_us - r); }
+bool g_studentIsr = false; int g_sdBegins = 0; bool hosttest_inInterrupt(){ return g_inISR || g_studentIsr; }
 void noInterrupts(){} void interrupts(){} int digitalPinToInterrupt(int p){return p;} void attachInterrupt(int p, void(*f)(), int){ if (p == 35) g_echoISR = f; }
 int Print::printf(const char*, ...){ return 0; } size_t Print::println(const char*){ return 0;} size_t Print::print(const char*){return 0;}
 std::string g_usbIn, g_usbOut; bool g_usbOpen = false; std::function<void()> g_usbIsr;   // g_usbIsr: an interrupt that lands during a USB write
@@ -46,7 +47,7 @@ void VL53L0X::startContinuous(uint32_t){ g_lidarCont = true; g_lidarReadyFlag = 
 uint8_t VL53L0X::readReg(uint8_t){ g_i2cReads++; step(120); if (!g_lidarPlugged) { last_status = 2; return 0xFF; } last_status = 0; return g_lidarReadyFlag ? 0x04 : 0; }
 uint16_t VL53L0X::readRangeContinuousMillimeters(){ unsigned long long t0 = g_us; while (!g_lidarReadyFlag) { if (!g_lidarPlugged || g_us - t0 > 50000) { last_status = g_lidarPlugged ? 0 : 2; return 65535; } step(100); } step(300); g_lidarReadyFlag = false; last_status = 0; return (uint16_t)g_lidarMm; }
 uint16_t VL53L0X::readRangeSingleMillimeters(){ if (!g_lidarPlugged) { step(50000); return 65535; } step(33000); return (uint16_t)g_lidarMm; } bool VL53L0X::timeoutOccurred(){ return false; }
-SdCard g_sdcard; SDClass SD; bool SDClass::begin(uint8_t){return false;}
+SdCard g_sdcard; SDClass SD; bool SDClass::begin(uint8_t){ g_sdBegins++; return false; }
 bool SdCard::readSector(uint32_t, uint8_t*){return false;} bool SdCard::erase(uint32_t,uint32_t){ return true; }
 FsFile SdFs::open(const char*, oflag_t){ return FsFile(); } SdCard* SdFs::card(){return &g_sdcard;} uint8_t SdFs::fatType() const {return 32;}
 bool FsFile::open(const char*, oflag_t){return false;} bool FsFile::openNext(FsFile*, oflag_t){return false;} bool FsFile::isDir() const{return false;}
