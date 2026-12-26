@@ -119,9 +119,13 @@
 //   in the timer, the filter works the same however slow loop() is.
 //
 //   - A closure that is accepted and then ends between two readButton() calls
-//     is still reported: the next call returns 1 once. This applies only while
-//     the sketch is polling that input (its last read was within 200 ms), so a
-//     bump that happened while the sketch was not looking is never reported late.
+//     is still reported once: the next call returns 1, and so does any other
+//     read of that input for one more window, so a second read in the same pass
+//     of loop() does not miss it. This applies only while the sketch is polling
+//     that input (its last read was within 200 ms), so a bump that happened
+//     while the sketch was not looking is never reported late.
+//   - Reads further apart than the window can still differ. Read each input
+//     once at the top of loop() and store it in a variable.
 //   - A closure shorter than the window is treated as bounce and ignored.
 //     With a window of 15, a closure must last 16 ms or longer to count.
 //   - With debounceInputs(0), the default, readButton() returns the pin as it
@@ -243,7 +247,8 @@ public:
     // (default, raw reads). When set, the switches are sampled every
     // millisecond in a timer and readButton() reports a new state only after
     // it has held steady for more than the window. A closure that is accepted
-    // and ends between two reads is reported once on the next read.
+    // and ends between two reads is reported once, starting at the next read
+    // and lasting one window.
     void debounceInputs(unsigned long ms);
 
     // COMPETITION MODE (safety gate)
@@ -349,6 +354,8 @@ private:
     unsigned long _btnLastChange[10];
     unsigned long _btnLastCall[10];   // last readButton() call per input
     bool          _btnEverRead[10];   // false until the first read
+    bool          _btnHold[10];       // reporting a closure that ended between two reads
+    unsigned long _btnHoldFrom[10];   // when that report began
 
     // Timer-sampled switch inputs, indexed 1..9. Written by the 1 kHz tick while a debounce
     // window is set, read by readButton() with interrupts off.

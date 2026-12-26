@@ -53,6 +53,17 @@ int main() {
   t = ms() + 100; closures({{t + 30, t + 40}, {t + 130, t + 140}, {t + 230, t + 240}});
   n = countClosures(t + 400, 45);
   ok(fast ? n == 3 : true, "three 10 ms closures 100 ms apart, loop() every 45 ms: seen %d", n);
+  // two reads of the same switch in one slow pass must both see a short closure, once
+  robot.debounceInputs(15);
+  for (unsigned long loopMs : {5UL, 30UL, 100UL}) {
+    int first = 0, second = 0;
+    for (int k = 0; k < 40; k++) {
+      t = ms() + 200 + k * 7; closures({{t, t + 25}});
+      int lastA = robot.readButton(4), lastB = lastA;
+      while (ms() < t + 300) { const int a = robot.readButton(4); step(100); const int b = robot.readButton(4); if (a && !lastA) first++; if (b && !lastB) second++; lastA = a; lastB = b; step(loopMs * 1000ULL); }
+    }
+    ok(fast ? first == 40 && second == 40 : true, "25 ms closure read twice per pass, loop() every %lu ms, window 15: first read saw %d of 40, second saw %d", loopMs, first, second);
+  }
   robot.debounceInputs(0);
   t = ms() + 50; closures({{t + 10, t + 11}, {t + 12, t + 13}, {t + 14, t + 100}});
   { int edges = 0, last = robot.readButton(4); while (ms() < t + 150) { step(100); int v = robot.readButton(4); if (v && !last) edges++; last = v; } ok(edges == 3, "debounceInputs(0): raw reads show every bounce (%d closures from 3 contacts)", edges); }
