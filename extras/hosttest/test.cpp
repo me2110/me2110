@@ -1,10 +1,15 @@
 #include "me2110.h"
 #include <functional>
 #include <vector>
+#include <string>
+#include <sstream>
 #include <cstdio>
 extern unsigned long long g_us; void step(unsigned long long);
 extern std::function<int(int, unsigned long long)> g_pinLevel; extern double g_distCm; extern bool g_usPlugged, g_lidarPlugged; extern int g_lidarMm, g_i2cReads;
+extern std::string g_usbIn, g_usbOut; extern bool g_usbOpen; extern std::function<void()> g_usbIsr;
 me2110 robot;
+enum Phase { WAITING, DRIVING };
+static int wNumber = 0; static bool wFlag = false; static Phase wPhase = WAITING;
 static int fails = 0;
 static void ok(bool c, const char *fmt, ...) { va_list a; va_start(a, fmt); printf(c ? "  ok    " : "  FAIL  "); vprintf(fmt, a); printf("\n"); va_end(a); if (!c) fails++; }
 struct Win { unsigned long long a, b; };          // closed from a to b, in ms
@@ -113,5 +118,22 @@ int main() {
   printf("competition gate with the shared tick\n");
   robot.debounceInputs(5); robot.competitionMode(true); robot.competitionMode(true);
   ok(robot.competitionMode(), "competition mode on, called twice");
+  printf("telemetry\n");
+  g_usbOpen = true; robot.telemetry(true); robot.watch("number", wNumber); robot.watch("flag", wFlag); robot.watch("phase", wPhase);
+  g_usbIn = "\x1E?S 50\n"; step(30000); robot.encoderCount(); step(30000); g_usbOut.clear();
+  for (int i = 0; i < 1000; i++) { wNumber++; wFlag = !wFlag; wPhase = wFlag ? DRIVING : WAITING; robot.encoderCount(); step(1000); }
+  const int sent = wNumber; step(20000); robot.encoderCount();
+  { int e[3] = {0, 0, 0}; std::string last, line; std::istringstream in(g_usbOut);
+    while (std::getline(in, line)) for (int w = 0; w < 3; w++) { const std::string k = " w" + std::to_string(w) + "="; if (line[1] == 'E' && line.find(k) != std::string::npos) { e[w]++; if (!w) last = line.substr(line.find('>') + 1); } }
+    ok(e[0] >= 45 && e[0] <= 52, "number changing every 1 ms for 1 s: %d events", e[0]);
+    ok(last == std::to_string(sent), "its final value is still sent (%s)", last.c_str());
+    ok(e[1] == 1000 && e[2] == 1000, "bool and enum: every change sent (%d, %d)", e[1], e[2]); }
+  { g_usbOut.clear(); int depth = 0, nested = 0, level = 0;
+    g_usbIsr = [&] { if (depth) { nested++; return; } depth++; level = !level; robot.digital(1, level); depth--; };
+    for (int i = 0; i < 200; i++) { wFlag = !wFlag; robot.encoderCount(); step(1000); }
+    g_usbIsr = nullptr; int bad = 0, o1 = 0; std::string line; std::istringstream in(g_usbOut);
+    while (std::getline(in, line)) { if (line[0] != 0x1E || line.find('\x1E', 1) != std::string::npos) bad++; if (line.find(" o1=") != std::string::npos) o1++; }
+    ok(!nested && !bad, "digital() from an interrupt during a frame: %d nested writes, %d broken frames", nested, bad);
+    ok(o1 > 0, "its output changes are still reported (%d)", o1); }
   printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails); return fails ? 1 : 0;
 }

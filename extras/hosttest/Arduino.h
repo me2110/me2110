@@ -24,6 +24,6 @@ void noInterrupts(); void interrupts();
 int digitalPinToInterrupt(int); void attachInterrupt(int, void(*)(), int);
 struct Print { virtual size_t write(uint8_t)=0; virtual size_t write(const uint8_t*b,size_t n){return n;}
   size_t write(const char*s){return 0;} int printf(const char*, ...) __attribute__((format(printf,2,3))); size_t println(const char*); size_t print(const char*); virtual ~Print(){} };
-struct usb_serial_class : Print { size_t write(uint8_t){return 1;} using Print::write; int available(); int peek(); int read(); int availableForWrite(); bool dtr(); void begin(long); };
+struct usb_serial_class : Print { size_t write(uint8_t){return 1;} size_t write(const uint8_t*, size_t) override; using Print::write; int available(); int peek(); int read(); int availableForWrite(); bool dtr(); void begin(long); };
 extern usb_serial_class Serial;
 struct IntervalTimer { bool begin(void(*)(), unsigned long); void end(); };

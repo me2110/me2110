@@ -3,6 +3,7 @@
 #include "Wire.h"
 #include "VL53L0X.h"
 #include <vector>
+#include <string>
 #include <functional>
 #include <stdarg.h>
 // ---- simulated world
@@ -34,8 +35,10 @@ unsigned long pulseIn(int,int,unsigned long timeout){ // blocking model for the 
   unsigned long long t0 = g_us; while (!g_echo && g_us - t0 < timeout) step(10); if (!g_echo) return 0; unsigned long long r = g_us; while (g_echo && g_us - r < timeout) step(10); return g_echo ? 0 : (unsigned long)(g_us - r); }
 void noInterrupts(){} void interrupts(){} int digitalPinToInterrupt(int p){return p;} void attachInterrupt(int p, void(*f)(), int){ if (p == 35) g_echoISR = f; }
 int Print::printf(const char*, ...){ return 0; } size_t Print::println(const char*){ return 0;} size_t Print::print(const char*){return 0;}
-int usb_serial_class::available(){return 0;} int usb_serial_class::peek(){return -1;} int usb_serial_class::read(){return -1;}
-int usb_serial_class::availableForWrite(){return 0;} bool usb_serial_class::dtr(){return false;} void usb_serial_class::begin(long){}
+std::string g_usbIn, g_usbOut; bool g_usbOpen = false; std::function<void()> g_usbIsr;   // g_usbIsr: an interrupt that lands during a USB write
+int usb_serial_class::available(){return (int)g_usbIn.size();} int usb_serial_class::peek(){return g_usbIn.empty() ? -1 : (uint8_t)g_usbIn[0];} int usb_serial_class::read(){ int c = peek(); if (c >= 0) g_usbIn.erase(0, 1); return c; }
+size_t usb_serial_class::write(const uint8_t *b, size_t n){ g_usbOut.append((const char *)b, n / 2); if (g_usbIsr) g_usbIsr(); g_usbOut.append((const char *)b + n / 2, n - n / 2); return n; }
+int usb_serial_class::availableForWrite(){return g_usbOpen ? 4096 : 0;} bool usb_serial_class::dtr(){return g_usbOpen;} void usb_serial_class::begin(long){}
 usb_serial_class Serial; TwoWire Wire; void TwoWire::begin(){}
 bool IntervalTimer::begin(void(*f)(), unsigned long us){ g_tick = f; g_tickPeriod = us; g_nextTick = g_us + us; return true; } void IntervalTimer::end(){ g_tick = nullptr; }
 bool VL53L0X::init(bool){ step(g_lidarPlugged ? 40000 : 2000); g_lidarCont = false; return g_lidarPlugged; } void VL53L0X::setTimeout(uint16_t){}

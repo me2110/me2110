@@ -91,7 +91,7 @@ static long trimPrevious(const char *name)
 
 bool me2110::sdLogging()
 {
-    if (_sdState == 1) _sdProbe();
+    if (_sdState == 1) _tmServiceSlow();   // looks for the card, unless called from an interrupt during that check
     return _sdState == 2;
 }
 
