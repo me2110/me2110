@@ -156,6 +156,8 @@ me2110::me2110(int /*unused*/)
         _btnLastChange[i]  = 0;
         _btnLastCall[i]    = 0;
         _btnEverRead[i]    = false;
+        _btnHold[i]        = false;
+        _btnHoldFrom[i]    = 0;
         _inStable[i] = 0; _inCount[i] = 0; _inLatch[i] = false;
     }
 
@@ -274,7 +276,15 @@ int me2110::_readButtonImpl(int pin)
         const bool polling = _btnEverRead[pin] && (now - _btnLastCall[pin]) <= INPUT_POLL_MS;
         _btnLastCall[pin] = now;
         _btnEverRead[pin] = true;
-        return (stable || (latched && polling)) ? 1 : 0;
+        // Keep reporting it for one debounce window, so a second read of this input in
+        // the same pass of loop() does not miss it.
+        if (latched && polling && !stable) {
+            _btnHold[pin]     = true;
+            _btnHoldFrom[pin] = now;
+        } else if (_btnHold[pin] && (now - _btnHoldFrom[pin]) >= _debounceMs) {
+            _btnHold[pin] = false;
+        }
+        return (stable || _btnHold[pin]) ? 1 : 0;
     }
 
     // No timer available (or ME2110_FAST_INPUTS 0): filter inside this call.
@@ -363,6 +373,7 @@ void me2110::debounceInputs(unsigned long ms)
         _inStable[pin] = (uint8_t)rawButton(pin);
         _inCount[pin]  = 0;
         _inLatch[pin]  = false;
+        _btnHold[pin]  = false;
     }
     interrupts();
     if (FAST_INPUTS && ms != 0) startTick();
