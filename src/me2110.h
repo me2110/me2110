@@ -178,6 +178,8 @@
 //
 //   Telemetry never reads a sensor itself and never waits on USB. Data goes out during library
 //   calls (moveMotor, readButton, ...), which every ME2110 sketch makes on each pass of loop().
+//   A watched number is reported at most every 20 ms, and its latest value always follows. Enums
+//   and bools are reported on every change, so use an enum for a state variable.
 //   Close the Arduino IDE Serial Monitor while the sandbox is connected: only one program can
 //   hold the port. Serial.print() text still appears in the sandbox console.
 //
@@ -430,6 +432,7 @@ private:
     void _tmEnable(bool on, const char *build);
     void _tmWatch(const char *name, const volatile void *addr, uint8_t size, char tag);
     void _tmServiceSlow();
+    void _tmServiceRun(unsigned long now);
     void _tmListen();
     void _tmCommand();
     void _tmHello();
@@ -442,9 +445,10 @@ private:
 
     static const uint8_t TM_WATCHES = 16;
     static const uint8_t TM_RING = 64;
-    struct TmWatch { const char *name; const volatile void *addr; uint8_t size; char tag; double last; };
+    struct TmWatch { const char *name; const volatile void *addr; uint8_t size; char tag; double last; unsigned long evMs; };
     struct TmEvent { unsigned long t; uint8_t kind; uint8_t idx; double a; double b; };
 
+    volatile bool _tmBusy = false;    // the service is running: a library call from an interrupt skips it
     bool _tmOn = false;               // telemetry(true) was called
     bool _tmStreaming = false;        // the sandbox sent a start command and is still connected
     const char *_tmBuild = "";

@@ -27,6 +27,7 @@
 
 static constexpr char RS = 0x1E;
 static constexpr unsigned long LISTEN_MS = 20;      // check for sandbox commands at most this often
+static constexpr unsigned long NUM_WATCH_MS = 20;   // a watched number sends events at most this often
 static constexpr int FRAME_MAX = 512;               // one frame, formatted before a single write
 
 void me2110::_tmEnable(bool on, const char *build)
@@ -47,7 +48,7 @@ void me2110::_tmWatch(const char *name, const volatile void *addr, uint8_t size,
     }
     if (_tmWN >= TM_WATCHES) return;
     TmWatch &w = _tmW[_tmWN];
-    w.name = name; w.addr = addr; w.size = size; w.tag = tag; w.last = 0;
+    w.name = name; w.addr = addr; w.size = size; w.tag = tag; w.last = 0; w.evMs = millis() - NUM_WATCH_MS;
     _tmWN++;
     w.last = _tmRead(_tmWN - 1);
 }
@@ -241,9 +242,22 @@ int me2110::_tmFormatSnapshot(char *f, unsigned long now, unsigned long dropped)
     return n;
 }
 
+// A library call inside a student's interrupt handler can land while loop() is in the middle of
+// this service. The frame buffers, the event ring's tail and the card cannot be shared, so that
+// call skips the service. Output changes it made are reported by the next library call. An
+// interrupt handler finishes before loop() resumes, so a plain flag is enough.
 void me2110::_tmServiceSlow()
 {
-    const unsigned long now = millis();
+    if (_tmBusy) return;
+    _tmBusy = true;
+    __asm__ volatile("" ::: "memory");   // keep the compiler from moving work outside the flag
+    _tmServiceRun(millis());
+    __asm__ volatile("" ::: "memory");
+    _tmBusy = false;
+}
+
+void me2110::_tmServiceRun(unsigned long now)
+{
     _tmGap = now - _tmLastCall;   // ms since the previous library call
     _tmLastCall = now;
 
@@ -255,11 +269,17 @@ void me2110::_tmServiceSlow()
     if (_tmStreaming && !Serial.dtr()) _tmStreaming = false;   // sandbox closed the port or USB unplugged
     if (!_tmStreaming && _sdState != 2) return;
 
-    // Watched variables: an event on every change, timed by this library call.
+    // Watched variables: an event on every change, timed by this library call. A number that keeps
+    // changing sends one every NUM_WATCH_MS, so it cannot flood USB or fill the card. last stays at
+    // the value sent, so the newest value follows as soon as the time is up.
     noInterrupts();
     for (uint8_t i = 0; i < _tmWN; i++) {
         const double v = _tmRead(i);
-        if (v != _tmW[i].last) { _tmPushISR('W', i, _tmW[i].last, v, now); _tmW[i].last = v; }
+        if (v == _tmW[i].last) continue;
+        const bool number = _tmW[i].tag != 'E' && _tmW[i].tag != 'b';
+        if (number && now - _tmW[i].evMs < NUM_WATCH_MS) continue;
+        _tmPushISR('W', i, _tmW[i].last, v, now);
+        _tmW[i].last = v; _tmW[i].evMs = now;
     }
     // Commanded outputs: an event only when the command changes, not on every repeated call.
     for (int m = 1; m <= 2; m++) {
@@ -290,5 +310,6 @@ void me2110::_tmServiceSlow()
 void me2110::_tmEnable(bool, const char *) {}
 void me2110::_tmWatch(const char *, const volatile void *, uint8_t, char) {}
 void me2110::_tmServiceSlow() {}
+void me2110::_tmServiceRun(unsigned long) {}
 
 #endif

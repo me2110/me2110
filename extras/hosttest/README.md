@@ -4,6 +4,7 @@
 
 - timer-sampled switches: a short closure between two reads is counted, bounce is ignored, a closure while the sketch is not reading is not reported late
 - `readUltrasonic()` and `readLIDAR()`: the first read waits for a measurement, later reads return at once, a lost sensor reads -1 and a LIDAR recovers when plugged back in
+- telemetry: a watched number is limited to one event per 20 ms and its final value arrives, enums and bools send every change, and a library call from an interrupt does not break a frame
 
 The headers in this folder stand in for the Teensy core, SD and the VL53L0X driver. They are used only by this test. The Arduino IDE does not compile anything in `extras/`.
 

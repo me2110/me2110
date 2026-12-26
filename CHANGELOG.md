@@ -31,6 +31,10 @@
 ### Competition mode
 - `competitionMode(true)` has no effect when competition mode is already on. Before, each call closed the gate and restarted its 20 ms filter, so a sketch that called it on every pass of `loop()` never drove an output.
 
+### Telemetry and logging safeguards
+- A library call made inside an interrupt handler no longer runs the telemetry and SD logging service on top of itself. The call still does its work, and the next library call reports the change.
+- A watched number (`robot.watch()`) is reported at most every 20 ms, and its latest value always follows. Before, a number that changed on every pass of `loop()` could fill the SD log in about a minute. Enums and bools are still reported on every change, so use an enum for a state variable: an `int` state that lasts less than 20 ms may not appear.
+
 ### Other
 - `ME2110_VERSION` in `me2110_config.h` replaces the hard-coded version string in the telemetry hello.
 - Snapshot and hello formatting are now shared by the USB and SD paths, so the two cannot drift apart.
