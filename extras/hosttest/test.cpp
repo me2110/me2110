@@ -6,7 +6,7 @@
 #include <cstdio>
 extern unsigned long long g_us; void step(unsigned long long);
 extern std::function<int(int, unsigned long long)> g_pinLevel; extern double g_distCm; extern bool g_usPlugged, g_lidarPlugged; extern int g_lidarMm, g_i2cReads;
-extern std::string g_usbIn, g_usbOut; extern bool g_usbOpen; extern std::function<void()> g_usbIsr;
+extern std::string g_usbIn, g_usbOut; extern bool g_usbOpen; extern std::function<void()> g_usbIsr; extern bool g_studentIsr; extern int g_sdBegins;
 me2110 robot;
 enum Phase { WAITING, DRIVING };
 static int wNumber = 0; static bool wFlag = false; static Phase wPhase = WAITING;
@@ -27,6 +27,10 @@ int main() {
   printf("build: ME2110_FAST_INPUTS=%d\n", (int)fast);
   g_pinLevel = [](int p, unsigned long long us) { if (p != 27) return 1; unsigned long long t = us; for (auto &w : sw4) if (t >= w.a * 1000 && t < w.b * 1000) return 0; return 1; };   // D27 = switch 4, LOW = closed
   step(300000);
+  printf("card check\n");
+  g_studentIsr = true; robot.digital(2, 1); const bool logging = robot.sdLogging(); g_studentIsr = false;
+  ok(g_sdBegins == 0 && !logging, "library calls from an interrupt do not look for the card (%d)", g_sdBegins);
+  robot.digital(2, 0); ok(g_sdBegins == 1, "the next call from loop() does (%d)", g_sdBegins);
   robot.debounceInputs(5);
 
   printf("switches\n");
@@ -129,11 +133,19 @@ int main() {
     ok(last == std::to_string(sent), "its final value is still sent (%s)", last.c_str());
     ok(e[1] == 1000 && e[2] == 1000, "bool and enum: every change sent (%d, %d)", e[1], e[2]); }
   { g_usbOut.clear(); int depth = 0, nested = 0, level = 0;
-    g_usbIsr = [&] { if (depth) { nested++; return; } depth++; level = !level; robot.digital(1, level); depth--; };
+    g_usbIsr = [&] { if (depth) { nested++; return; } depth++; g_studentIsr = true; level = !level; robot.digital(1, level); g_studentIsr = false; depth--; };
     for (int i = 0; i < 200; i++) { wFlag = !wFlag; robot.encoderCount(); step(1000); }
     g_usbIsr = nullptr; int bad = 0, o1 = 0; std::string line; std::istringstream in(g_usbOut);
     while (std::getline(in, line)) { if (line[0] != 0x1E || line.find('\x1E', 1) != std::string::npos) bad++; if (line.find(" o1=") != std::string::npos) o1++; }
     ok(!nested && !bad, "digital() from an interrupt during a frame: %d nested writes, %d broken frames", nested, bad);
     ok(o1 > 0, "its output changes are still reported (%d)", o1); }
+  { step(100000); robot.encoderCount(); g_usbOut.clear(); step(100000);
+    g_studentIsr = true; robot.moveMotor(1, 1, 200); g_studentIsr = false; const size_t during = g_usbOut.size();
+    robot.encoderCount();
+    ok(during == 0, "moveMotor() from an interrupt between frames writes nothing to USB (%d bytes)", (int)during);
+    ok(g_usbOut.find(" m1=1,200\n") != std::string::npos, "the next call from loop() reports it"); }
+  { g_usbOut.clear(); int calls = 0; g_usbIsr = [&] { if (calls++ < 50) robot.encoderCount(); };   // not an interrupt: serialEvent()
+    step(100000); robot.encoderCount(); g_usbIsr = nullptr;
+    ok(calls > 0 && calls < 5, "a library call from serialEvent() during a frame does not start another (%d writes)", calls); }
   printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails); return fails ? 1 : 0;
 }

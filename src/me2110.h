@@ -192,6 +192,9 @@
 //
 //   - The card is checked once, during the first library call after power-up. Any library
 //     call in setup() (robot.competitionMode(true), for example) puts that check in setup().
+//   - Card and USB work runs only on library calls from setup() and loop(), never from an interrupt
+//     handler or IntervalTimer callback. A sketch that calls the library only from interrupts is
+//     not logged.
 //   - Card writes never wait on the card. Frames go to a 32 KB RAM buffer, and one 512-byte
 //     sector is written per library call, only when the card is idle. If the buffer fills,
 //     frames are dropped and counted, and the robot keeps running.
@@ -448,7 +451,7 @@ private:
     struct TmWatch { const char *name; const volatile void *addr; uint8_t size; char tag; double last; unsigned long evMs; };
     struct TmEvent { unsigned long t; uint8_t kind; uint8_t idx; double a; double b; };
 
-    volatile bool _tmBusy = false;    // the service is running: a library call from an interrupt skips it
+    volatile bool _tmBusy = false;    // the service is running: a library call made meanwhile skips it
     bool _tmOn = false;               // telemetry(true) was called
     bool _tmStreaming = false;        // the sandbox sent a start command and is still connected
     const char *_tmBuild = "";
