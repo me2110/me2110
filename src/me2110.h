@@ -65,8 +65,8 @@
 //     share D27/D26/D1/D0 with hardware SPI1 (connector #8). The library
 //     configures these as plain digital inputs in its constructor, so
 //     readButton() works out of the box. If a sketch needs the alternate
-//     function, it just takes over the pins like any other Arduino sketch
-//     would:
+//     function, it configures the pins the same way as any other Arduino
+//     sketch:
 //       - Encoder: attachInterrupt() on D2/D3 and call doEncoder(); after
 //         that, readButton(2)/(3) returns whatever the encoder lines look
 //         like at the moment of the read (i.e. not useful as buttons).
@@ -74,7 +74,7 @@
 //         (with D0 as CS, or any other pin you prefer for chip-select);
 //         after that, readButton(4..7) becomes meaningless for the same
 //         reason. Picking one role or the other is the student's call.
-//         Note: this is SPI1, not the default SPI (SPI0) — use SPI1.begin()
+//         Note: this is SPI1, not the default SPI (SPI0). Use SPI1.begin()
 //         and pass &SPI1 to any sensor library that takes a bus argument.
 //
 //   NOTE on readButton(8) and readButton(9):
@@ -99,10 +99,10 @@
 //     driven output = output commanded by the sketch AND track active
 //
 //   - Track opens:  all motors coast and all MOSFETs go LOW within ~20 ms,
-//                   automatically, no matter what the sketch is doing.
+//                   automatically, regardless of the commands in the sketch.
 //   - Track closes: every output returns to the state the sketch last
-//                   commanded. A brief contact dropout causes a short pause,
-//                   not a dead robot.
+//                   commanded. A contact dropout pauses the outputs and
+//                   does not end the run.
 //   - The track must hold a new state for 20 ms before the gate changes.
 //     This filter is fixed and independent of debounceInputs().
 //   - Sketch logic, timers and inputs are never affected. An output left

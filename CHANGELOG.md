@@ -64,7 +64,7 @@
 ### Competition mode is now a true enable gate
 - Works like a relay in series with every output: driven output = commanded output AND track active.
 - Track open for 20 ms: all motors coast and all MOSFETs go LOW automatically, even if the sketch never writes that output again.
-- Track closed for 20 ms: every output returns to its last commanded state. A brief contact dropout causes a short pause, not a dead robot.
+- Track closed for 20 ms: every output returns to its last commanded state. A contact dropout pauses the outputs and does not end the run.
 - The 20 ms filter is fixed and independent of `debounceInputs()`. Flickers shorter than 20 ms do not interrupt outputs.
 - Competition mode starts blocked and opens only after the track has read active for 20 ms.
 - Uses one IntervalTimer (1 kHz poll of D37), leaving three for student code. If no timer is free, the gate updates inside `moveMotor()`, `digital()` and `trackCircuit()` calls instead.

@@ -31,9 +31,9 @@ void setup() {
   if (found == 0) {
     Serial.println("  WARNING: No I2C devices found!");
     Serial.println("  Check VIN/GND power at the sensor, SDA/SCL wiring.");
-    Serial.println("  #3 power switch by power connectors must be ON. when Teensy boots.");
+    Serial.println("  The #3 Power Switch, by the power connectors, must be ON when the Teensy starts.");
     Serial.println();
-    Serial.println("Halting — fix the wiring and re-upload.");
+    Serial.println("Stopped. Correct the wiring and upload again.");
     sensorFound = false;
   } else {
     Serial.print("  Total I2C devices found: ");
@@ -47,13 +47,13 @@ void setup() {
 
 void loop() {
   if (!sensorFound) {
-    return;  // don't spam -1s; just sit idle
+    return;  // no sensor found, so there is nothing to read
   }
 
   int mm = robot.readLIDAR();
 
   if (mm < 0) {
-    Serial.println("readLIDAR() returned -1. #3 power switch by power connectors must be ON");
+    Serial.println("readLIDAR() returned -1. The #3 Power Switch, by the power connectors, must be ON.");
   } else {
     Serial.print(mm);
     Serial.println(" mm");
