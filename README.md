@@ -89,7 +89,7 @@ Put a FAT32 microSD card (32 GB or less) in the Teensy 4.1's built-in slot befor
 
 ## Testing the library
 
-The [bench test runner](https://me2110.martinjacobson.com/me2110-bench/) holds the procedure that proves out a release on real hardware, v1.3.0 included. It prompts each step, checks most results over USB and records them. [extras/test-protocol](extras/test-protocol) keeps the earlier v1.1.0 procedure for reference.
+The [bench test runner](https://me2110.martinjacobson.com/me2110-bench/) holds the procedure that verifies a release on real hardware, v1.3.0 included. It prompts each step, checks most results over USB and records them. [extras/test-protocol](extras/test-protocol) keeps the earlier v1.1.0 procedure for reference.
 
 ## Logic Sandbox
 

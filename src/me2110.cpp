@@ -7,16 +7,16 @@
 static VL53L0X _vl53l0x;
 
 // Teensy 4.1 pin mapping (per new ME2110 driver board)
-static constexpr int PIN_TRACK_IN  = 37;    // D37 — track activation circuit
+static constexpr int PIN_TRACK_IN  = 37;    // D37, track activation circuit
 
 // DC motors
-static constexpr int PIN_M1_EN  = 33;       // EN1 – D33
-static constexpr int PIN_M1_IN1 = 32;       // IN1 – D32
-static constexpr int PIN_M1_IN2 = 28;       // IN2 – D28
+static constexpr int PIN_M1_EN  = 33;       // EN1, D33
+static constexpr int PIN_M1_IN1 = 32;       // IN1, D32
+static constexpr int PIN_M1_IN2 = 28;       // IN2, D28
 
-static constexpr int PIN_M2_EN  = 29;       // EN2 – D29
-static constexpr int PIN_M2_IN3 = 31;       // IN3 – D31
-static constexpr int PIN_M2_IN4 = 30;       // IN4 – D30
+static constexpr int PIN_M2_EN  = 29;       // EN2, D29
+static constexpr int PIN_M2_IN3 = 31;       // IN3, D31
+static constexpr int PIN_M2_IN4 = 30;       // IN4, D30
 
 // Motor activity LEDs (baked-in)
 static constexpr int PIN_M1_LED = 23;       // motor 1 LED
@@ -192,7 +192,7 @@ me2110::me2110(int /*unused*/)
     // INPUT_PULLUP keeps the pins at a known HIGH idle state when nothing
     // is driving them, so switches wired between the pin and GND will
     // pull them LOW when pressed (reported as readButton == 1). A sketch
-    // that needs hardware SPI1 can still call SPI1.begin() later — that
+    // that needs hardware SPI1 can still call SPI1.begin() later. That
     // takes over the pins (same as if user code called pinMode() on them)
     // and overrides the pullup, at which point readButton(4..7) is no
     // longer meaningful, exactly like how readButton(2)/(3) are no longer
@@ -543,7 +543,7 @@ void me2110::digital(int pin, int io)
 // Activity LEDs (D23 = motor 1, D22 = motor 2):
 //   - stopped (spd == 0):  LED off
 //   - forward:             LED solid on
-//   - reverse:             LED blinks (~5 Hz) — requires moveMotor() to be
+//   - reverse:             LED blinks (~5 Hz), requires moveMotor() to be
 //                          called repeatedly while running in reverse for
 //                          the toggle to be visible.
 // ----------------------------------------------------------------------------
